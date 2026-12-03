@@ -2548,6 +2548,21 @@ function applyWallpaperRuntimeState() {
     resolved.url ? `url("${resolved.url}")` : 'none',
   )
   document.documentElement.dataset.wallpaperSource = resolved.source
+  refreshLauncherIconSources()
+}
+
+function getLauncherIconSurface() {
+  const surface = document.querySelector('.desktop-area') || document.documentElement
+  const tone = getComputedStyle(surface).getPropertyValue('--ichess-launcher-icon-surface').trim()
+  // The existing desktop and wallpaper overlay are dark when no override exists.
+  return tone === 'light' ? 'light' : 'dark'
+}
+
+function refreshLauncherIconSources() {
+  const surface = getLauncherIconSurface()
+  document.querySelectorAll('.module-button[data-module-id] .module-card-icon').forEach((image) => {
+    image.src = getDashboardModuleIcon(image.closest('[data-module-id]').dataset.moduleId, surface)
+  })
 }
 
 function resetWallpaperRuntimeForAccessBoundary(userId = '') {
@@ -12083,6 +12098,7 @@ function restoreParentContactFormScrollTop() {
 }
 
 function renderDashboard() {
+  const iconSurface = getLauncherIconSurface()
   const unreadCountsByModule = canRenderCenterScopedModuleBadges()
     ? getUnreadNotificationCountsByModule(getCenterScopedNotificationsForRender())
     : {}
@@ -12110,7 +12126,7 @@ function renderDashboard() {
             }
           >
             <span class="module-card-icon-slot designer-image-slot">
-              <img class="module-card-icon" src="${getDashboardModuleIcon(moduleItem.id, currentUiTheme)}" alt="" width="84" height="84" draggable="false" />
+              <img class="module-card-icon" src="${getDashboardModuleIcon(moduleItem.id, iconSurface)}" alt="" width="84" height="84" draggable="false" />
               ${
                 canOpen && unreadCount
                   ? `<span class="module-notification-badge" aria-label="${unreadCount} thông báo chưa đọc">${unreadCount}</span>`

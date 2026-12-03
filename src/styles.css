@@ -12,6 +12,9 @@
   --ichess-accent-soft: rgba(31, 93, 153, 0.18);
   --ichess-designer-slot-border: rgba(160, 184, 214, 0.16);
   --ichess-desktop-wallpaper: none;
+  /* Effective launcher surface: #050607 by default; custom images retain the
+     existing dark overlay below. A light surface config must declare light. */
+  --ichess-launcher-icon-surface: dark;
   color: #f4f7fb;
   background: #050607;
   font-family:
@@ -1518,11 +1521,6 @@ h3 {
   height: 100%;
   object-fit: contain;
   user-select: none;
-}
-
-/* V2 Light icons need a flat light surface on the existing dark desktop. */
-:root[data-ui-theme='light'] .module-button .module-card-icon-slot {
-  background: #ffffff;
 }
 
 .module-button .module-card-visual-slot {

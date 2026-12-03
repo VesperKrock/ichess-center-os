@@ -34,16 +34,17 @@ test('all nine approved shapes survive both color substitutions exactly', () => 
   }
 })
 
-test('runtime resolver maps actual module IDs to correct themed vectors', () => {
+test('runtime resolver requires each caller to select its effective surface', () => {
   const source = read(new URL('../src/dashboard-module-icons.js', import.meta.url))
     .replace(/^import (\w+) from '([^']+)'$/gm, (_, name, asset) => `const ${name} = ${JSON.stringify(asset)}`)
     .replaceAll('export ', '')
   const context = {}
   runInNewContext(source + '\nglobalThis.resolveIcon = getDashboardModuleIcon', context)
   for (const [id, file] of Object.entries(expected)) {
-    assert.equal(context.resolveIcon(id), `./assets/module-icons/v2/light/${file}`)
+    assert.equal(context.resolveIcon(id), undefined, 'No implicit global theme or surface')
     assert.equal(context.resolveIcon(id, 'light'), `./assets/module-icons/v2/light/${file}`)
     assert.equal(context.resolveIcon(id, 'dark'), `./assets/module-icons/v2/dark/${file}`)
+    assert.equal(context.resolveIcon(id, 'unknown'), undefined, 'Unknown surface needs caller configuration')
   }
   assert.equal(context.resolveIcon('unknown'), undefined)
 })

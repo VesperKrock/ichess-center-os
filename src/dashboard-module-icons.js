@@ -43,6 +43,8 @@ const darkDashboardModuleIcons = Object.freeze({
   'cai-dat-co-so': caiDatCoSoDark,
 })
 
-export function getDashboardModuleIcon(moduleId, theme = 'light') {
-  return (theme === 'dark' ? darkDashboardModuleIcons : dashboardModuleIcons)[moduleId]
+// Each caller supplies its own effective surface; global UI theme is irrelevant.
+export function getDashboardModuleIcon(moduleId, surface) {
+  if (surface !== 'light' && surface !== 'dark') return undefined
+  return (surface === 'dark' ? darkDashboardModuleIcons : dashboardModuleIcons)[moduleId]
 }
