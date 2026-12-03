@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 216 216" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-labelledby="title">
+  <title id="title">Sổ quỹ Thu chi</title>
+  <g transform="translate(-666.500 -320.500)">
+    <path class="a" d="M 711,380 L 804,348 Q 816,344 820,356 L 828,380" stroke="#FF5A3C" stroke-width="6.2" />
+    <path class="p" d="M 855,421 V 398 Q 855,380 837,380 H 701 Q 683,380 683,398 V 492 Q 683,510 701,510 H 837 Q 855,510 855,492 V 470" stroke="#171717" stroke-width="6.2" />
+    <path class="p" d="M 815,421 H 856 Q 866,421 866,431 V 460 Q 866,470 856,470 H 815 C 782,470 782,421 815,421 Z" stroke="#171717" stroke-width="6.2" />
+    <circle class="a" cx="815.5" cy="446" r="7.7" fill="#FF5A3C" stroke="none"/>
+  </g>
+</svg>

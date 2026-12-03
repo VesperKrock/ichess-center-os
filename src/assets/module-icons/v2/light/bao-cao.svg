@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 216 216" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-labelledby="title">
+  <title id="title">Báo cáo</title>
+  <g transform="translate(-33.500 -628.000)">
+    <path class="p" d="M 64,814 V 768 Q 64,762 70,762 H 100 Q 106,762 106,768 V 814 M 122,814 V 744 Q 122,738 128,738 H 156 Q 162,738 162,744 V 814 M 177,814 V 709 Q 177,703 183,703 H 212 Q 218,703 218,709 V 814" stroke="#171717" stroke-width="6.2" />
+    <path class="p" d="M 52,815 H 231" stroke="#171717" stroke-width="6.2" />
+    <path class="a" d="M 70,732 C 120,723 163,701 197,657 M 172,663 L 198,657 L 196,681" stroke="#FF5A3C" stroke-width="6.2" />
+  </g>
+</svg>

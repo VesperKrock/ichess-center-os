@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 216 216" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-labelledby="title">
+  <title id="title">Lịch làm việc tuần</title>
+  <g transform="translate(-350.500 -320.000)">
+    <path class="p" d="M 411,361 H 385 Q 368,361 368,379 V 493 Q 368,511 386,511 H 530 Q 549,511 549,493 V 379 Q 549,361 530,361 H 511 M 427,361 H 495" stroke="#FFFFFF" stroke-width="6.2" />
+    <rect class="p" x="411" y="345" width="16" height="31" rx="8" stroke="#FFFFFF" stroke-width="6.2"/>
+    <rect class="p" x="495" y="345" width="16" height="31" rx="8" stroke="#FFFFFF" stroke-width="6.2"/>
+    <path class="p" d="M 368,395 H 549" stroke="#FFFFFF" stroke-width="6.2" />
+    <rect class="p" x="392" y="421" width="17" height="17" rx="3" fill="#FFFFFF" stroke="none" opacity="0.53"/>
+    <rect class="p" x="431" y="423" width="14.5" height="14.5" rx="2" stroke="#FFFFFF" stroke-width="4.8" opacity="0.72"/>
+    <rect class="p" x="470" y="423" width="14.5" height="14.5" rx="2" stroke="#FFFFFF" stroke-width="4.8" opacity="0.72"/>
+    <rect class="p" x="509" y="423" width="14.5" height="14.5" rx="2" stroke="#FFFFFF" stroke-width="4.8" opacity="0.72"/>
+    <rect class="p" x="393" y="460" width="14.5" height="14.5" rx="2" stroke="#FFFFFF" stroke-width="4.8" opacity="0.72"/>
+    <rect class="p" x="431" y="460" width="14.5" height="14.5" rx="2" stroke="#FFFFFF" stroke-width="4.8" opacity="0.72"/>
+    <rect class="p" x="509" y="460" width="14.5" height="14.5" rx="2" stroke="#FFFFFF" stroke-width="4.8" opacity="0.72"/>
+    <rect class="a" x="467" y="457" width="21" height="21" rx="2.8" stroke="#FF5A3C" stroke-width="5.4"/>
+  </g>
+</svg>

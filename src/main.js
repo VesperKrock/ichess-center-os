@@ -8,7 +8,7 @@ import {
 import { renderAppAuthEntry } from './app-auth.js'
 import { resolveAppCenterBinding } from './app-center-binding.js'
 import { isDashboardUnlockedByCenter } from './app-login-gate.js'
-import { dashboardModuleIcons } from './dashboard-module-icons.js'
+import { getDashboardModuleIcon } from './dashboard-module-icons.js'
 import { HANDBOOK_TITLE, bookIcon, createHandbookState, renderHandbook, bindHandbook } from './handbook/view.js'
 import { parseHandbookHash } from './handbook/content.js'
 import { getHandbookTheme } from './handbook/theme.js'
@@ -12110,7 +12110,7 @@ function renderDashboard() {
             }
           >
             <span class="module-card-icon-slot designer-image-slot">
-              <img class="module-card-icon" src="${dashboardModuleIcons[moduleItem.id]}" alt="" width="84" height="84" draggable="false" />
+              <img class="module-card-icon" src="${getDashboardModuleIcon(moduleItem.id, currentUiTheme)}" alt="" width="84" height="84" draggable="false" />
               ${
                 canOpen && unreadCount
                   ? `<span class="module-notification-badge" aria-label="${unreadCount} thông báo chưa đọc">${unreadCount}</span>`

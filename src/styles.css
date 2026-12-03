@@ -1520,6 +1520,11 @@ h3 {
   user-select: none;
 }
 
+/* V2 Light icons need a flat light surface on the existing dark desktop. */
+:root[data-ui-theme='light'] .module-button .module-card-icon-slot {
+  background: #ffffff;
+}
+
 .module-button .module-card-visual-slot {
   inset: 8px;
   border-radius: 8px;

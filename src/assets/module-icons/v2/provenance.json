@@ -1,0 +1,103 @@
+{
+  "sourceZip": "iChess-Center-OS-Icon-V2-Final.zip",
+  "sourceZipSha256": "c304cc6de619a6ba242f80ff9d327dbb7965186455d36827f7af8c9463cc53df",
+  "palette": {
+    "light": "#171717",
+    "dark": "#FFFFFF",
+    "accent": "#FF5A3C",
+    "source": "#3F5567"
+  },
+  "rule": "Variants change only #3F5567 to theme primary; approved geometry, opacity, strokes and accent remain byte-identical.",
+  "icons": [
+    {
+      "moduleId": "hoc-vien",
+      "label": "Học viên",
+      "file": "hoc-vien.svg",
+      "sourceSha256": "a8fcc5e79fead4a6ea857ad41b57f1ddea43c3551831a14d44b9a1e0edbbf1b8",
+      "variants": {
+        "light": "2d54094c683a0c65539f8f076ec2410c421de246e0c9449485b2e573ca57c253",
+        "dark": "24b9fff79684326722fe94ba1fc3003d78d7081eab0e482d4b450e4a28b6dc96"
+      }
+    },
+    {
+      "moduleId": "khach-hang-tu-van",
+      "label": "Khách hàng",
+      "file": "khach-hang.svg",
+      "sourceSha256": "bbe1290317f6886dc9e5f2eb7c608a216468fa672b5a9ea19debcc56bb3f9898",
+      "variants": {
+        "light": "558bab3bbf9385fe88c2eedad919b0e0680e81106ba4ee956b5698197b5f75f9",
+        "dark": "440871bebe8560628f28a13ac4f73c1d92ff861962c266f2f7afd32ab8659d3e"
+      }
+    },
+    {
+      "moduleId": "hoc-phi",
+      "label": "Học phí",
+      "file": "hoc-phi.svg",
+      "sourceSha256": "dfc791ed572ad0826d73f0c7dbe7f2afd8ac28a5dea07f20c5327b10ef81d1ce",
+      "variants": {
+        "light": "c66e249ae30491e24fe3d92b1bc46deed557532ef42c6b38258f26f87b464f2d",
+        "dark": "dd19208dcf736af177abc8ddd0d0094e66e785466cafa7ad8428bd718985b9cd"
+      }
+    },
+    {
+      "moduleId": "bang-diem-danh",
+      "label": "Bảng điểm danh",
+      "file": "bang-diem-danh.svg",
+      "sourceSha256": "a36327ca96758d2538b6363581f920fab1a9e911eea3b600accd6766c980d120",
+      "variants": {
+        "light": "1a05fd07605ba125357b70272c8dccb657866ff6b03332d7790d7eae70c7ad3f",
+        "dark": "5462c975444801fba8656ce6bbf6eb145d5f31e160befbb49d3d943370fee97a"
+      }
+    },
+    {
+      "moduleId": "thoi-khoa-bieu",
+      "label": "Lịch làm việc tuần",
+      "file": "lich-lam-viec-tuan.svg",
+      "sourceSha256": "e0d15a7516e45e836668250c74ce6614f2a87fb4e1aadfa17cfd11e42fc42c34",
+      "variants": {
+        "light": "092f4654b68221b4e27d7ec2e4fc51c9352d977ae254baf891c12c569b80ec6b",
+        "dark": "6b9146e7640f6f744e53c2c6b01fe4cbd9401c7bec1eefbba963c52d215be755"
+      }
+    },
+    {
+      "moduleId": "nhom-tai-chinh",
+      "label": "Sổ quỹ Thu chi",
+      "file": "so-quy-thu-chi.svg",
+      "sourceSha256": "d13dd1cd0616c1a9e6bf9cc836f7c008dca77e06e16b3298fbb7029896b2154e",
+      "variants": {
+        "light": "bafabc121bf1b54d4c04059f384c9a6b7c4d1d76f3af82a2a07e972fec14bcbc",
+        "dark": "dee3c5e78033a6f20d8f9740bed44b825f2683771140156db636f088e402135d"
+      }
+    },
+    {
+      "moduleId": "bao-cao",
+      "label": "Báo cáo",
+      "file": "bao-cao.svg",
+      "sourceSha256": "608791990005cbfca35e0b73c82c56e704697df9490d546951a67f604cb48aa2",
+      "variants": {
+        "light": "aa0b395cae7ffadd56599de5c538f84c7181cf29411e7433ae812f6c834298f5",
+        "dark": "00738f116debdb3cce1c0d1de26f0e2bdc1f975c13b823d9dce11d2a323a6d9c"
+      }
+    },
+    {
+      "moduleId": "kho-hang",
+      "label": "Kho hàng",
+      "file": "kho-hang.svg",
+      "sourceSha256": "5e9fe7d2f6b51c406369c0e18a3386accc319f2469664ad7f2f056acaca0a939",
+      "variants": {
+        "light": "e9d9600ea358333dcebd6ebdd5b1f646d8e67f45f03944f85ba207c1b6223230",
+        "dark": "85050d7d51f63eafa237a4d4ae97ccdb3b9467a2c6f575acab23997417c6010f"
+      }
+    },
+    {
+      "moduleId": "cai-dat-co-so",
+      "label": "Cài đặt cơ sở",
+      "file": "cai-dat-co-so.svg",
+      "sourceSha256": "c77a8e22c04dd5296967a33da8657842ed2fb4ca8f5990eb38246d5d00a52cb8",
+      "variants": {
+        "light": "77dc77950e14969ad80605df4ffd80be1580a3c2b70f0636e76ecff8d2ff3ddf",
+        "dark": "c5fca13b27ded80bb90577ac103673601e45ffc938e6576c86b242c27015c7a1"
+      }
+    }
+  ]
+}

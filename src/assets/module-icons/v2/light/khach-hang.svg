@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 216 216" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-labelledby="title">
+  <title id="title">Khách hàng</title>
+  <g transform="translate(-348.000 -21.000)">
+    <ellipse class="p" cx="431.5" cy="81.5" rx="35.7" ry="35.7" stroke="#171717" stroke-width="6.2"/>
+    <path class="p" d="M 465,127 C 455,120 444,117 431,117 C 396,117 366,143 366,174 V 188 Q 366,195 373,195 H 444" stroke="#171717" stroke-width="6.2" />
+    <circle class="p" cx="501.3" cy="134.5" r="24.5" stroke="#171717" stroke-width="6.2"/>
+    <path class="a" d="M 493,159 C 471,164 455,181 455,198 V 208 Q 455,212 460,212 H 541 Q 546,212 546,207 V 198 C 546,181 529,164 509,159" stroke="#FF5A3C" stroke-width="6.2" />
+  </g>
+</svg>

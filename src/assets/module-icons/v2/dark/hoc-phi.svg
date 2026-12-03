@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 216 216" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-labelledby="title">
+  <title id="title">Học phí</title>
+  <g transform="translate(-661.000 -24.500)">
+    <ellipse class="p" cx="744" cy="73.2" rx="60" ry="23.5" stroke="#FFFFFF" stroke-width="6.2"/>
+    <path class="p" d="M 684,73 V 170 C 684,182 710,193 744,193 Q 753,193 759,192" stroke="#FFFFFF" stroke-width="6.2" />
+    <path class="p" d="M 804,73 V 105" stroke="#FFFFFF" stroke-width="6.2" />
+    <path class="p" d="M 684,106 C 684,119 711,129 744,129 Q 760,129 774,125" stroke="#FFFFFF" stroke-width="6.2" />
+    <path class="p" d="M 684,138 C 684,150 710,161 744,161" stroke="#FFFFFF" stroke-width="6.2" />
+    <circle class="a" cx="804" cy="165" r="50.2" stroke="#FF5A3C" stroke-width="6.2"/>
+    <path class="a" d="M 817,150 C 812,140 790,140 790,153 C 790,160 795,163 804,166 C 813,169 818,172 818,179 C 818,190 797,193 789,182 M 804,135 V 143 M 804,188 V 195" stroke="#FF5A3C" stroke-width="6.2" />
+  </g>
+</svg>

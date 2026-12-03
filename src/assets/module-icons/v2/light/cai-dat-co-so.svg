@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 216 216" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-labelledby="title">
+  <title id="title">Cài đặt cơ sở</title>
+  <g transform="translate(-661.500 -628.500)">
+    <path class="p" d="M 750,671 L 753,657 Q 754,649 762,649 H 778 Q 786,649 787,657 L 790,672 L 803,678 L 817,669 Q 823,665 829,670 L 840,681 Q 845,687 841,693 L 831,706 L 837,719 L 853,722 Q 862,723 862,732 V 743 Q 862,751 854,753 L 838,756 L 832,770 L 842,783 Q 846,789 840,795 L 829,805 Q 823,810 817,806 L 803,797 L 790,802 L 787,816 Q 786,824 778,824 H 762 Q 754,824 752,816 L 750,802 L 737,796 L 722,806 Q 716,810 710,804 L 700,794 Q 694,789 699,783 L 709,770 L 703,756 L 685,753 Q 677,752 677,743 V 731 Q 677,723 685,721 L 702,719 L 709,705 L 699,692 Q 695,686 700,680 L 711,669 Q 717,664 723,668 L 737,678 Z" stroke="#171717" stroke-width="6.2" />
+    <circle class="a" cx="769.6" cy="736.7" r="38.3" stroke="#FF5A3C" stroke-width="6.2"/>
+  </g>
+</svg>

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 216 216" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-labelledby="title">
+  <title id="title">Kho hàng</title>
+  <g transform="translate(-346.500 -631.500)">
+    <path class="p" d="M 363,701 L 396,669 Q 400,665 406,665 H 505 Q 511,665 515,669 L 543,698 Q 546,701 546,707 V 798 Q 546,814 531,814 H 378 Q 363,814 363,799 Z" stroke="#FFFFFF" stroke-width="6.2" />
+    <path class="p" d="M 364,700 H 434 M 474,700 H 544" stroke="#FFFFFF" stroke-width="6.2" />
+    <path class="a" d="M 439,665 H 470 L 474,700 L 473,733 L 453,722 L 431,733 L 434,700 Z" stroke="#FF5A3C" stroke-width="6.2" />
+    <path class="p" d="M 489,765 H 525 M 489,785 H 525" stroke="#FFFFFF" stroke-width="6.2" />
+  </g>
+</svg>

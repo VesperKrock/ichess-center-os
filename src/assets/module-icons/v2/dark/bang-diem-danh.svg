@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 216 216" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-labelledby="title">
+  <title id="title">Bảng điểm danh</title>
+  <g transform="translate(-34.500 -317.750)">
+    <path class="p" d="M 106,356 H 80 Q 63,356 63,373 V 502 Q 63,521 80,521 H 205 Q 222,521 222,503 V 373 Q 222,356 205,356 H 183" stroke="#FFFFFF" stroke-width="6.2" />
+    <path class="p" d="M 118,345 H 132 V 344 C 132,326 158,326 158,344 V 345 H 173 Q 183,345 183,356 V 362 Q 183,371 173,371 H 118 Q 107,371 107,361 V 355 Q 107,345 118,345 Z" stroke="#FFFFFF" stroke-width="6.2" />
+    <path class="a" d="M 91,406 L 100,415 L 117,397 M 91,444 L 100,453 L 117,435" stroke="#FF5A3C" stroke-width="6.2" />
+    <path class="p" d="M 139,407 H 194 M 139,444 H 194 M 139,484 H 194" stroke="#FFFFFF" stroke-width="6.2" />
+    <rect class="p" x="91" y="474" width="23" height="23" rx="2.7" stroke="#FFFFFF" stroke-width="5.8"/>
+  </g>
+</svg>
