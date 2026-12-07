@@ -787,6 +787,7 @@ import {
   getCurrentSupabaseUser,
   onSupabaseAuthStateChange,
   resolveActiveCenterMembership,
+  getMyInstallationAccess,
   signInWithEmailPassword,
   signOutSupabase,
   signUpWithEmailPassword,
@@ -8640,8 +8641,10 @@ function render() {
   const scheduleFormScrollState = getScheduleFormScrollState()
   const parentContactFormScrollTop = getParentContactFormScrollTop()
   const currentCenterBinding = resolveAppCenterBinding(cloudStatus)
-  const isLoginGateOpen = !isDashboardUnlockedByCenter(cloudStatus, currentCenterBinding)
   const isInternalCentersRoute = isInternalCenterConsoleRoute()
+  const isSystemOwnerConsole = isInternalCentersRoute && cloudStatus.authStatus === 'signed-in' &&
+    Boolean(cloudStatus.user) && cloudStatus.isSystemOwner === true && !cloudStatus.credentialChangeRequired
+  const isLoginGateOpen = !isSystemOwnerConsole && !isDashboardUnlockedByCenter(cloudStatus, currentCenterBinding)
   const isFinanceShellOpen = !isLoginGateOpen && !isInternalCentersRoute && isActiveFinanceWindowOpen()
   if (pendingHandbookRoute && !isLoginGateOpen && !isInternalCentersRoute) {
     const route = pendingHandbookRoute
@@ -9063,7 +9066,8 @@ function getInternalCenterConsoleAccess(centerBinding) {
     isSignedIn,
     role,
     hasActiveMembership,
-    isOwner: isSignedIn && hasActiveMembership && role === ONLINE_ACCESS_ROLES.OWNER,
+    isOwner: isSignedIn && !cloudStatus.credentialChangeRequired &&
+      (cloudStatus.isSystemOwner === true || (hasActiveMembership && role === ONLINE_ACCESS_ROLES.OWNER)),
   }
 }
 
@@ -9373,6 +9377,8 @@ async function handleInternalAddCenterSubmit() {
       status: 'success',
       success: `Đã tạo cơ sở ${centerName}.`,
     })
+
+    await syncCloudUser(cloudStatus.user, { force: true, reason: 'owner-created-center' })
 
     internalCentersListState = {
       status: 'loading',
@@ -16192,7 +16198,7 @@ async function refreshInstallationHandoffCapability(syncId = cloudUserSyncId) {
     capabilityStatus: result.status,
     capability: result.capability,
   }
-  if (result.status === INSTALLATION_CAPABILITY_STATUS.READY &&
+  if (!cloudStatus.installationDataEpoch && result.status === INSTALLATION_CAPABILITY_STATUS.READY &&
       Number.isInteger(result.capability?.installationEpoch)) {
     setCurrentInstallationStorageNamespace(
       `${getSupabaseInstallationNamespace()}-e${result.capability.installationEpoch}`,
@@ -16260,6 +16266,8 @@ async function syncCloudUser(user, { force = false, reason = '' } = {}) {
       ...cloudStatus,
       authStatus: 'signed-out',
       user: null,
+      isSystemOwner: false,
+      installationDataEpoch: '',
       role: null,
       centerId: '',
       centerName: '',
@@ -16315,6 +16323,8 @@ async function syncCloudUser(user, { force = false, reason = '' } = {}) {
     ...cloudStatus,
     authStatus: 'signed-in',
     user,
+    isSystemOwner: false,
+    installationDataEpoch: '',
     role: null,
     centerId: '',
     centerName: '',
@@ -16356,12 +16366,23 @@ async function syncCloudUser(user, { force = false, reason = '' } = {}) {
   render()
 
   try {
+    const installationAccess = await getMyInstallationAccess()
+    if (syncId !== cloudUserSyncId) return
+    cloudStatus.isSystemOwner = installationAccess?.isSystemOwner === true
+    cloudStatus.installationDataEpoch = installationAccess?.dataEpoch || ''
+    if (installationAccess?.dataEpoch) {
+      setCurrentInstallationStorageNamespace(`${getSupabaseInstallationNamespace()}-reset-${installationAccess.dataEpoch}`)
+    }
+    if (installationAccess?.maintenance) {
+      cloudStatus.isSystemOwner = false
+      throw new Error('Hệ thống đang bảo trì. Vui lòng đăng nhập lại sau.')
+    }
     const resolvedMembership = await resolveActiveCenterMembership(user.id)
 
     // Existing members must enter the OS from authoritative membership truth.
     // CHB is an independent capability and may not be installed yet, so only a
     // genuine no-membership claimant waits for its bootstrap decision.
-    if (!resolvedMembership.ok) {
+    if (!resolvedMembership.ok && !cloudStatus.isSystemOwner) {
       await refreshInstallationHandoffCapability(syncId)
     }
 
@@ -16414,6 +16435,9 @@ async function syncCloudUser(user, { force = false, reason = '' } = {}) {
         attachmentsStatus: 'idle',
         attachmentsError: '',
       }
+      if (cloudStatus.isSystemOwner && !cloudStatus.credentialChangeRequired) {
+        window.location.hash = INTERNAL_CENTERS_ROUTE_HASH
+      }
       render()
       return
     }
@@ -16456,6 +16480,7 @@ async function syncCloudUser(user, { force = false, reason = '' } = {}) {
       credentialChangeStatus: 'idle',
       credentialChangeMessage: '',
       membershipStatus: 'error',
+      isSystemOwner: false,
       message: getCloudErrorMessage(
         error,
         'Chưa thể kiểm tra quyền truy cập cơ sở. Vui lòng thử lại.',

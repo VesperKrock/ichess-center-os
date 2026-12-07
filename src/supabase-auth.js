@@ -228,6 +228,24 @@ export async function resolveActiveCenterMembership(userId) {
   }
 }
 
+// Server-owned installation authority is separate from business membership.
+// An absent migration grants nothing; caller identity always comes from JWT.
+export async function getMyInstallationAccess() {
+  const client = requireSupabaseClient()
+  const { data, error } = await client.rpc('get_my_installation_access')
+  if (error) {
+    if (['PGRST202', '42883'].includes(String(error.code || ''))) return null
+    throw error
+  }
+  if (!data || typeof data.is_system_owner !== 'boolean' ||
+      !/^[0-9a-f-]{36}$/i.test(String(data.data_epoch || ''))) return null
+  return {
+    isSystemOwner: data.is_system_owner === true,
+    dataEpoch: data.data_epoch,
+    maintenance: data.maintenance === true,
+  }
+}
+
 export async function getCurrentCredentialGates() {
   const client = requireSupabaseClient()
   const { data, error } = await client.rpc('arg2_get_my_credential_gate')
