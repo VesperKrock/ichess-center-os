@@ -1,6 +1,5 @@
 import { authorizeOwnerControlActor } from '../_shared/owner-control-session.ts'
 import { createClient } from '@supabase/supabase-js'
-import { reviewCenterManagement } from '../_shared/internal-centers-review.ts'
 
 type JsonRecord = Record<string, unknown>
 const headers = {
@@ -34,6 +33,10 @@ Deno.serve(async (req) => {
   const { data: actorData, error: actorError } = await admin.auth.getUser(tokenOf(req))
   if (actorError || !actorData?.user?.id) return response(401, { ok: false, code: 'unauthorized' })
   if (!await authorizeOwnerControlActor(admin, tokenOf(req), actorData.user.id, true)) return response(403, { ok: false, code: 'owner_control_session_required' })
+  const caller = createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { apikey: key, Authorization: `Bearer ${tokenOf(req)}` } },
+  })
 
   const { data, error } = await admin.rpc('arg2_list_center_account_lifecycle', {
     p_center_ids: centerIds,
@@ -84,14 +87,11 @@ Deno.serve(async (req) => {
       try {
         const centerId = String(row.center_id || '')
         if (!centerIds.includes(centerId)) throw new Error('management_scope_mismatch')
-        const [g,m,c,e] = await Promise.all([
-          admin.from('center_access_governance').select('center_id,canonical_admin_membership_id,governance_version').eq('center_id',centerId).single(),
-          admin.from('center_members').select('id,center_id,status').eq('center_id',centerId).eq('role','center_admin'),
-          admin.from('account_governance_commands').select('center_id,action,state,target_membership_id,predecessor_membership_id,expected_governance_version').eq('center_id',centerId).in('state',['prepared','repair_required']),
-          admin.from('account_governance_events').select('center_id,event_type,created_at').eq('center_id',centerId).order('created_at',{ascending:false}).order('event_sequence',{ascending:false}).limit(20),
-        ])
-        if (g.error || m.error || c.error || e.error || Number(g.data?.governance_version) !== Number(row.governance_version)) throw new Error('management_read_unavailable')
-        row = {...row,management_review:reviewCenterManagement(centerId,g.data,m.data || [],c.data || [],e.data || [])}
+        const {data: review, error: reviewError} = await caller.rpc('owner_console_center_review', {
+          p_center_id: centerId, p_governance_version: row.governance_version,
+        })
+        if (reviewError || !review || !['ready', 'support'].includes(review.status)) throw new Error('management_read_unavailable')
+        row = {...row,management_review:review}
       } catch {
         row = {...row,management_review:{status:'unavailable',reasons:[],history:[]}}
       }

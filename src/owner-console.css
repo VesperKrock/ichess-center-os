@@ -1,0 +1,278 @@
+.desktop-area.is-internal-console-route:has(.owner-console) {
+  display: block;
+  padding: clamp(12px, 2vw, 26px);
+  background: #101925;
+}
+
+:root[data-ui-theme='light'] .desktop-area.is-internal-console-route:has(.owner-console) {
+  background: #f4f7fb;
+}
+
+.owner-console {
+  --oc-background: #101925;
+  --oc-surface: #172433;
+  --oc-subtle: #1d2e40;
+  --oc-text: #edf4ff;
+  --oc-muted: #b0c1d5;
+  --oc-border: #394c62;
+  --oc-accent: #92c6ff;
+  --oc-danger: #ffb7b7;
+  --oc-success: #8de4ba;
+  --oc-warning: #ffda94;
+  width: min(1360px, 100%);
+  margin-inline: auto;
+  color-scheme: dark;
+}
+
+:root[data-ui-theme='light'] .owner-console {
+  --oc-background: #f4f7fb;
+  --oc-surface: #fff;
+  --oc-subtle: #eaf1fa;
+  --oc-text: #162b45;
+  --oc-muted: #415775;
+  --oc-border: #b9c9dc;
+  --oc-accent: #175592;
+  --oc-danger: #9b2727;
+  --oc-success: #176344;
+  --oc-warning: #815100;
+  color-scheme: light;
+}
+
+.owner-console .internal-console-panel {
+  min-width: 0;
+  gap: 16px;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: var(--oc-background);
+  color: var(--oc-text);
+}
+
+.owner-console-header, .owner-console-section-header, .owner-console-tools,
+.owner-console-card-tools, .owner-console-owner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.owner-console-header, .owner-console-section-header { justify-content: space-between; }
+.owner-console-header > div { min-width: 0; }
+.owner-console-identity { display: flex; align-items: center; gap: 10px; }
+.owner-console-emblem {
+  flex: 0 0 38px;
+  display: grid;
+  place-items: center;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--oc-subtle);
+  color: var(--oc-accent);
+}
+.owner-console-emblem svg { width: 22px; height: 22px; }
+.owner-console .internal-console-panel h1 { margin: 0 0 4px; font-size: clamp(1.2rem, 2.3vw, 1.75rem); }
+.owner-console .internal-console-panel :is(h1, h2, h3, h4) { color: var(--oc-text); }
+.owner-console-owner { margin: 0; color: var(--oc-muted); font-size: .875rem; }
+.owner-console-owner strong { color: var(--oc-text); }
+.owner-console-owner span, .owner-console code, .owner-console dd { overflow-wrap: anywhere; }
+
+.owner-console-overview, .owner-console-card-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.owner-console-overview > div, .owner-console .internal-account-card {
+  padding: 12px 14px;
+  border: 1px solid var(--oc-border);
+  border-radius: 8px;
+  background: var(--oc-surface);
+}
+
+.owner-console dt, .owner-console-empty, .owner-console small, .owner-console code { color: var(--oc-muted); }
+.owner-console dt { font-size: .82rem; }
+.owner-console dd { margin: 4px 0 0; }
+.owner-console-overview dd { color: var(--oc-text); font-size: 1.4rem; font-weight: 750; line-height: 1.15; }
+.owner-console-card-meta { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
+.owner-console-admin dd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.owner-console-admin-warning { margin: 0; color: var(--oc-warning); font-size: .86rem; }
+.owner-console .internal-account-card-title { margin: 0; align-items: flex-start; }
+.owner-console .internal-account-card-title h4 { margin: 0 0 4px; font-size: 1.05rem; }
+.owner-console .internal-account-card-title .owner-console-status {
+  padding: 4px 8px;
+  color: var(--oc-text);
+  background: var(--oc-subtle);
+}
+.owner-console-status[data-state='active'] { border: 1px solid var(--oc-accent); }
+.owner-console-group, .owner-console-governance, .owner-console-transfer, .owner-console-admin-details { display: grid; gap: 10px; min-width: 0; }
+.owner-console-governance .owner-console-card-meta { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.owner-console-governance .owner-console-card-meta dd > div + div { margin-top: 5px; }
+.owner-console-transfer h3 { margin: 0; font-size: 1rem; }
+.owner-console-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr)); align-items: start; gap: 10px; }
+.owner-console .internal-account-card { min-width: 0; gap: 8px; }
+.owner-console .internal-account-management { padding: 0; border: 0; background: none; gap: 10px; }
+.owner-console summary { cursor: pointer; font-weight: 650; color: var(--oc-accent); }
+.owner-console details[open] > summary { margin-bottom: 9px; }
+.owner-console-transfer { border-top: 1px solid var(--oc-border); padding-top: 10px; }
+.owner-console-transfer button { justify-self: start; }
+.owner-console-admin-details details { border-top: 1px solid var(--oc-border); padding-block: 8px 2px; }
+
+.owner-console button {
+  min-height: 36px;
+  max-width: 100%;
+  padding: 5px 11px;
+  border: 1px solid var(--oc-border);
+  border-radius: 8px;
+  background: var(--oc-subtle);
+  color: var(--oc-text);
+  font: inherit;
+  font-weight: 650;
+}
+.owner-console button:hover:not(:disabled) { border-color: var(--oc-accent); }
+.owner-console :is(button, summary, input, [role='tabpanel']):focus-visible { outline: 2px solid var(--oc-accent); outline-offset: 2px; }
+.owner-console button:disabled { opacity: .56; }
+.owner-console :is(.internal-centers-open, .owner-console-primary, .owner-console-rename,
+  [data-internal-create-admin-confirm], [data-internal-reset-confirm], [data-internal-owner-handoff-form] button[type='submit']) {
+  color: white;
+  background: #235e9c;
+  border-color: #3978b6;
+}
+.owner-console .owner-console-danger, .owner-console .internal-account-revoke { color: var(--oc-danger); }
+.owner-console :is(.owner-console-archive) { color: var(--oc-warning); }
+.owner-console :is(.owner-console-restore, .internal-account-restore) { color: var(--oc-success); }
+.owner-console :is(.owner-console-delete, [data-internal-revoke-confirm]) { color: #fff; background: #a33041; border-color: #bb4a58; }
+.owner-console-dialog .owner-console-archive { color: #fff; background: #805100; }
+.owner-console-dialog :is(.owner-console-restore, [data-internal-restore-confirm]) { color: #fff; background: #226546; }
+.owner-console :is(.internal-console-state, .internal-add-center-form, .internal-account-reset-panel, .internal-password-handoff) {
+  color: var(--oc-text);
+  background: var(--oc-subtle);
+  border-color: var(--oc-border);
+}
+.owner-console :is(.internal-console-state.is-error, .internal-add-center-message.is-error) { color: var(--oc-danger); }
+.owner-console :is(.internal-account-copy-message, .internal-add-center-preview dt, .internal-password-handoff-header p) { color: var(--oc-muted); }
+.owner-console :is(.internal-add-center-preview dd, .internal-password-handoff-details dd) { color: var(--oc-text); }
+.owner-console :is(input:not([type='checkbox']):not([type='radio']), select) { color: var(--oc-text); background: var(--oc-surface); border-color: var(--oc-border); }
+
+.owner-console-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  border-bottom: 1px solid var(--oc-border);
+}
+.owner-console .owner-console-tabs button {
+  min-height: 38px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  padding-inline: clamp(5px, 1.2vw, 14px);
+  background: transparent;
+  color: var(--oc-muted);
+}
+.owner-console .owner-console-tabs button[aria-selected='true'] { color: var(--oc-accent); border-bottom-color: currentColor; }
+.owner-console-tabs span { padding: 1px 5px; margin-inline-start: 2px; border-radius: 20px; background: var(--oc-subtle); }
+.owner-console .owner-console-refresh { border-color: transparent; background: transparent; color: var(--oc-accent); }
+.owner-console-card-heading-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.owner-console-card-title > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.owner-console .owner-console-status { border-radius: 20px; }
+.owner-console .owner-console-status[data-state='active'] { color: var(--oc-success); border-color: currentColor; }
+.owner-console .owner-console-status[data-state='archived'] { color: var(--oc-warning); }
+.owner-console .owner-console-status[data-state='deleted'] { color: var(--oc-danger); }
+.owner-console-card-advanced { position: relative; }
+.owner-console .owner-console-card-advanced summary {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin: 0;
+  border: 1px solid var(--oc-border);
+  border-radius: 8px;
+  background: var(--oc-subtle);
+  color: var(--oc-text);
+  list-style: none;
+}
+.owner-console-card-advanced summary::-webkit-details-marker { display: none; }
+.owner-console-menu {
+  position: absolute;
+  z-index: 2;
+  inset: calc(100% + 6px) 0 auto auto;
+  width: max-content;
+  display: grid;
+  padding: 5px;
+  border: 1px solid var(--oc-border);
+  border-radius: 9px;
+  background: var(--oc-surface);
+  box-shadow: 0 10px 22px #0003;
+}
+.owner-console .owner-console-menu button { text-align: start; border-color: transparent; background: transparent; }
+.owner-console .owner-console-menu button:hover { background: var(--oc-subtle); }
+
+.owner-console-dialog {
+  width: min(520px, calc(100% - 28px));
+  max-width: none;
+  max-height: calc(100dvh - 28px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: clamp(16px, 4vw, 24px);
+  border: 1px solid var(--oc-border);
+  border-radius: 14px;
+  background: var(--oc-surface);
+  color: var(--oc-text);
+  box-shadow: 0 28px 80px #0005;
+}
+.owner-console-dialog::backdrop { background: #071323a8; }
+.owner-console-dialog > header { display: flex; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 16px; }
+.owner-console-dialog > header h2 { margin: 4px 0 0; font-size: 1.25rem; }
+.owner-console-dialog .owner-dialog-close { min-width: 40px; font-size: 1.2rem; }
+.owner-console-dialog :is(form, .internal-account-reset-panel, .internal-account-revoke-window) { display: grid; gap: 14px; }
+.owner-console-dialog :is(p, dl) { margin: 0; }
+.owner-console-dialog label { display: block; color: var(--oc-text); }
+.owner-console-dialog input:not([type='radio']):not([type='checkbox']) {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 11px;
+  margin-top: 6px;
+  border: 1px solid var(--oc-border);
+  border-radius: 8px;
+  font: inherit;
+  text-transform: none;
+}
+.owner-console-dialog :is(footer, .internal-add-center-actions, .internal-account-reset-actions, .internal-account-revoke-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.owner-console .owner-console-dialog :is(.internal-add-center-form, .internal-account-reset-panel, .internal-account-revoke-window, .internal-account-revoke-modal, .internal-password-handoff) {
+  position: static;
+  width: 100%;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  box-shadow: none;
+  background: transparent;
+  color: var(--oc-text);
+}
+.owner-console-dialog .internal-account-revoke-heading { display: block; }
+.owner-console-dialog :is(h3:not(.owner-console-dialog-heading), .internal-account-revoke-heading > span, .internal-account-revoke-close) { display: none; }
+.owner-console-dialog :is(.internal-account-reset-error, .internal-account-revoke-panel.is-error, .internal-account-revoke-error) { color: var(--oc-danger); }
+.owner-console-dialog .internal-add-center-preview, .owner-dialog-subject {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--oc-subtle);
+}
+.owner-console-dialog :is(.internal-account-revoke-details, .internal-account-revoke-helper, .internal-account-revoke-heading p,
+  .internal-account-revoke-future-state, .internal-account-revoke-gate, .internal-account-confirm-email, .internal-add-center-field span) { color: var(--oc-text); }
+.owner-console-dialog :is(.internal-add-center-field span, .internal-add-center-preview dt) { text-transform: none; }
+
+@media (max-width: 520px) {
+  .owner-console-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .owner-console-overview > div { padding: 10px; }
+  .owner-console .internal-account-card { padding: 12px; }
+  .owner-console .internal-account-card-title { flex-direction: row; align-items: flex-start; }
+  .owner-console .owner-console-tabs button { font-size: .84rem; }
+  .owner-console button { min-height: 40px; }
+}

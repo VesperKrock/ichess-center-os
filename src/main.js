@@ -784,6 +784,7 @@ import {
 } from './student-recurring-enrollment.js'
 import './student-theme.css'
 import './styles.css'
+import './owner-console.css'
 import { ownerNeedsConsole, centerLifecycleLabel } from './owner-control.js'
 import { getInternalAdminPresentation, getManagementReasonLabel, getManagementEventLabel } from './internal-centers-v2.js'
 import {
@@ -841,6 +842,17 @@ import {
 
 const app = document.querySelector('#app')
 const INTERNAL_CENTERS_ROUTE_HASH = '#/internal/centers'
+let ownerConsoleTab = 'active'
+let ownerConsoleDialog = null
+let ownerConsoleReturnFocus = null
+let ownerConsoleMenu = ''
+const ownerCenterActions = {
+  rename: ['Chỉnh sửa thông tin', 'Lưu thay đổi', 'Đổi tên hiển thị của cơ sở. Mã cơ sở được giữ nguyên.'],
+  archive: ['Lưu trữ cơ sở', 'Lưu trữ', 'Lưu trữ sẽ khóa truy cập nghiệp vụ và giữ nguyên dữ liệu.'],
+  delete: ['Xóa cơ sở', 'Xóa cơ sở', 'Quyền truy cập nghiệp vụ sẽ bị khóa. Dữ liệu và lịch sử được giữ để có thể khôi phục.'],
+  restore: ['Khôi phục cơ sở', 'Khôi phục', 'Khôi phục sẽ mở lại cơ sở cùng dữ liệu và quyền quản trị hiện có.'],
+}
+const ownerAdminUnavailableMessage = 'Chưa tải được trạng thái quản trị. Vui lòng làm mới trước khi thay đổi tài khoản.'
 const INTERNAL_CENTERS_SELECT_FIELDS = 'id,name,slug,environment,status,created_at,updated_at'
 const ACCOUNT_REVOKE_LIVE_ACTIONS_ENABLED = true
 const ACCOUNT_RESTORE_LIVE_ACTIONS_ENABLED = true
@@ -8640,6 +8652,9 @@ function render() {
   pendingTextEditingRender = false
 
   const activeElementSnapshot = getActiveElementRenderSnapshot()
+  const ownerOpener = document.activeElement
+  const ownerOpenerSelector = ownerOpener?.closest('.owner-console') && !ownerOpener.closest('dialog')
+    ? getStableElementSelector(ownerOpener) : null
   const preservedScrollState = rememberPreservedScrollPositions()
   const scheduleReportScrollState = getScheduleReportScrollState()
   const scheduleFormScrollState = getScheduleFormScrollState()
@@ -8667,6 +8682,7 @@ function render() {
     }
   }
 
+  document.querySelector('[data-owner-dialog][open]')?.close()
   app.innerHTML = `
     <div class="app-shell ${openWindows.some(item => item.type === 'handbook' && item.id === getActiveWindowId()) ? 'is-handbook-shell' : ''} ${isLoginGateOpen ? 'is-login-gated' : ''} ${isInternalCentersRoute ? 'is-internal-console-route' : ''} ${isFinanceShellOpen ? 'is-finance-shell' : ''}">
       <main class="desktop-area ${isLoginGateOpen ? 'is-login-gated' : ''} ${isInternalCentersRoute ? 'is-internal-console-route' : ''}">
@@ -8692,6 +8708,10 @@ function render() {
   restoreParentContactFormScrollTop()
   restorePreservedScrollPositions(preservedScrollState)
   restoreActiveElementRenderSnapshot(activeElementSnapshot)
+  if (document.querySelector('[data-owner-dialog]') && !ownerConsoleReturnFocus) {
+    ownerConsoleReturnFocus = ownerOpenerSelector || '[data-owner-add-center]'
+  }
+  showOwnerConsoleDialog(ownerOpenerSelector)
   restorePendingWindowFocusAfterRender()
   focusStaffDocumentAttachmentViewerAfterRender()
   focusPendingInternalAccountCard()
@@ -8760,6 +8780,8 @@ function shouldDeferRenderForTextEditing() {
   }
 
   const activeElement = document.activeElement
+
+  if (activeElement?.closest('[data-owner-dialog]')) return false
 
   if (activeElement?.matches?.('[data-owner-audit-filter], [data-owner-audit-date]')) return false
 
@@ -8946,6 +8968,20 @@ function getStableElementSelector(element) {
     'data-staff-department-field',
     'data-teacher-staff-create-field',
     'data-teacher-staff-link-query',
+    'data-owner-add-center',
+    'data-owner-menu',
+    'data-owner-settings',
+    'data-owner-manage-admin',
+    'data-owner-admin-details',
+    'data-internal-create-admin-center-id',
+    'data-internal-replace-admin-center-id',
+    'data-internal-reset-admin-center-id',
+    'data-internal-revoke-admin-center-id',
+    'data-internal-restore-admin-center-id',
+    'data-internal-owner-handoff-start-center-id',
+    'data-internal-create-admin-email',
+    'data-internal-revoke-typed-confirmation',
+    'data-internal-restore-typed-confirmation',
     'name',
   ]
   const attributeName = stableAttributeNames.find((name) => element.hasAttribute?.(name))
@@ -9117,36 +9153,39 @@ function renderInternalCenterConsoleDenied(access) {
 }
 
 function renderInternalCenterConsoleSkeleton(centerBinding) {
+  const loaded = internalCentersListState.status === 'loaded'
+  const centers = loaded ? internalCentersListState.centers : []
+  const accounts = internalCenterAdminAccountsState
+  const activeCenters = centers.filter(center => center.status === 'active' && !center.deletedAt)
+  const adminCountsReady = loaded && (!activeCenters.length || (accounts.status === 'loaded' &&
+    activeCenters.every(center => isAccountGovernanceReady(getInternalAccountRecord(center.id)?.capability, center.id))))
+  const canReturn = centerBinding.status === 'bound' && cloudStatus.membershipStatus === 'loaded'
+  const activeCount = activeCenters.length
+  const archivedCount = centers.filter(center => center.status === 'archived' && !center.deletedAt).length
+  const adminCount = activeCenters.filter(center => getInternalAccountRecord(center.id)?.isActive).length
   return `
-    <section class="internal-console-screen" aria-labelledby="internal-console-title">
+    <section class="internal-console-screen owner-console" aria-labelledby="internal-console-title">
       <div class="internal-console-panel">
-        <p class="internal-console-eyebrow">Internal Center Console</p>
-        <h1 id="internal-console-title">Quản trị nội bộ</h1>
-        ${renderInternalAddCenterForm()}
-        ${renderInternalCentersList()}
-        ${renderInternalCenterAccountManagement()}
-        ${renderInstallationHandoffPanel()}
-        <dl class="internal-console-meta">
-          <div>
-            <dt>Tài khoản</dt>
-            <dd>${escapeHtml(cloudStatus.user?.email || '')}</dd>
+        <header class="owner-console-header">
+          <div class="owner-console-identity">
+            <span class="owner-console-emblem" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 7l5 4 4-7 4 7 5-4-2 11H5L3 7zM6 21h12"/></svg></span>
+            <div><h1 id="internal-console-title">Quản trị hệ thống iChess</h1>
+            <p class="owner-console-owner"><strong>Chủ sở hữu</strong><span>${escapeHtml(cloudStatus.user?.email || 'Đang đăng nhập')}</span></p></div>
           </div>
-          <div>
-            <dt>Vai trò</dt>
-            <dd>${escapeHtml(cloudStatus.isSystemOwner ? 'Owner' : cloudStatus.role || '')}</dd>
+          <div class="owner-console-tools">
+            <button type="button" data-ui-theme="${currentUiTheme === 'dark' ? 'light' : 'dark'}">${currentUiTheme === 'dark' ? 'Giao diện sáng' : 'Giao diện tối'}</button>
+            <button type="button" data-owner-settings aria-haspopup="dialog">Thiết lập nâng cao</button>
+            ${canReturn ? '<button type="button" class="internal-console-return" data-internal-console-action="return-dashboard">Quay lại Desktop cơ sở</button>' : ''}
           </div>
-          <div>
-            <dt>Cơ sở hiện tại</dt>
-            <dd>${escapeHtml(centerBinding.centerName || centerBinding.currentCenterId || 'Chưa xác định')}</dd>
-          </div>
-          <div>
-            <dt>Mã cơ sở hiện tại</dt>
-            <dd>${escapeHtml(centerBinding.currentCenterId || '')}</dd>
-          </div>
+        </header>
+        <dl class="owner-console-overview" aria-label="Tổng quan hệ thống">
+          <div><dt>Tổng số cơ sở</dt><dd>${loaded ? centers.length : '—'}</dd></div>
+          <div><dt>Cơ sở đang hoạt động</dt><dd>${loaded ? activeCount : '—'}</dd></div>
+          <div><dt>Cơ sở đã lưu trữ</dt><dd>${loaded ? archivedCount : '—'}</dd></div>
+          <div><dt>Admin đang hoạt động</dt><dd>${adminCountsReady ? adminCount : '—'}</dd></div>
         </dl>
-        ${centerBinding.status === 'bound' && cloudStatus.membershipStatus === 'loaded'
-          ? '<button type="button" class="internal-console-return" data-internal-console-action="return-dashboard">Quay lại OS cơ sở</button>'
-          : '<p class="internal-console-state">Chọn một cơ sở đang hoạt động để mở OS. Nếu chưa có cơ sở, Owner có thể tạo cơ sở tại đây.</p>'}
+        ${renderInternalCenterAccountManagement()}
+        ${renderOwnerConsoleDialog()}
       </div>
     </section>
   `
@@ -9159,11 +9198,6 @@ function renderInternalAddCenterForm() {
 
   return `
     <form class="internal-add-center-form" data-internal-add-center-form>
-      <div class="internal-add-center-header">
-        <div>
-          <h2>Thêm cơ sở</h2>
-        </div>
-      </div>
       <label class="internal-add-center-field">
         <span>Tên cơ sở</span>
         <input
@@ -9172,26 +9206,19 @@ function renderInternalAddCenterForm() {
           autocomplete="off"
           required
           minlength="2"
+          ${isSubmitting ? 'disabled' : ''}
           value="${escapeHtml(internalAddCenterFormState.name)}"
           data-internal-add-center-name
         />
       </label>
-      <dl class="internal-add-center-preview" aria-label="Preview cơ sở sẽ tạo">
+      <dl class="internal-add-center-preview" aria-label="Thông tin cơ sở sẽ tạo">
         <div>
-          <dt>Slug</dt>
-          <dd data-internal-add-center-preview="slug">${escapeHtml(preview.slug || '-')}</dd>
-        </div>
-        <div>
-          <dt>Mã cơ sở sẽ tạo</dt>
+          <dt>Mã cơ sở dự kiến</dt>
           <dd data-internal-add-center-preview="centerId">${escapeHtml(preview.centerId || '-')}</dd>
         </div>
         <div>
-          <dt>Môi trường</dt>
-          <dd>production</dd>
-        </div>
-        <div>
           <dt>Trạng thái</dt>
-          <dd>active</dd>
+          <dd>Đang hoạt động</dd>
         </div>
       </dl>
       ${internalAddCenterFormState.error ? `
@@ -9199,18 +9226,125 @@ function renderInternalAddCenterForm() {
           ${escapeHtml(internalAddCenterFormState.error)}
         </p>
       ` : ''}
-      ${internalAddCenterFormState.success ? `
-        <p class="internal-add-center-message is-success" role="status">
-          ${escapeHtml(internalAddCenterFormState.success)}
-        </p>
-      ` : ''}
       <div class="internal-add-center-actions">
-        <button type="submit" ${submitDisabled ? 'disabled' : ''} data-internal-add-center-submit>
+        <button type="button" data-owner-dialog-cancel ${isSubmitting ? 'disabled' : ''}>Hủy</button>
+        <button type="submit" class="owner-console-primary" ${submitDisabled ? 'disabled' : ''} data-internal-add-center-submit>
           ${isSubmitting ? 'Đang tạo cơ sở...' : 'Tạo cơ sở'}
         </button>
       </div>
     </form>
   `
+}
+
+function isOwnerConsoleAccountSubmitting() {
+  const state = internalCenterAdminAccountsState
+  return [state.createStatus, state.resetStatus, state.revokeStatus, state.restoreStatus, state.ownerHandoffStatus].includes('submitting')
+}
+
+function renderOwnerConsoleDialog() {
+  const state = internalCenterAdminAccountsState
+  const dialog = ownerConsoleDialog
+  const wrap = (title, content, cancel, busy) => `
+    <dialog class="owner-console-dialog" aria-labelledby="owner-dialog-title" data-owner-dialog
+      data-owner-cancel="${cancel}" aria-busy="${Boolean(busy)}">
+      <header><h2 id="owner-dialog-title">${title}</h2>
+        <button type="button" class="owner-dialog-close" aria-label="Đóng" data-owner-dialog-close ${busy ? 'disabled' : ''}>×</button>
+      </header>
+      ${content}
+    </dialog>`
+  if (dialog?.kind === 'add') {
+    return wrap('Thêm cơ sở mới', renderInternalAddCenterForm(), 'data-owner-dialog-cancel', internalAddCenterFormState.status === 'submitting')
+  }
+  if (dialog?.kind === 'lifecycle') {
+    const {action, center, name, confirmation, submitting, error} = dialog
+    const [title, label, description] = ownerCenterActions[action]
+    return wrap(title, `
+      <form data-owner-lifecycle-form>
+        <p>${description}</p>
+        <p class="owner-dialog-subject"><strong>${escapeHtml(center.name || center.id)}</strong><code>${escapeHtml(center.id)}</code></p>
+        ${action === 'rename' ? `<label>Tên cơ sở mới<input name="name" value="${escapeAttribute(name)}" required minlength="2" maxlength="160" ${submitting ? 'disabled' : ''}></label>` : ''}
+        <label>Nhập <code>${escapeHtml(center.id)}</code> để xác nhận
+          <input name="confirmation" value="${escapeAttribute(confirmation)}" autocomplete="off" spellcheck="false"
+            autocapitalize="none" required ${submitting ? 'disabled' : ''}>
+        </label>
+        ${error ? `<p class="internal-account-reset-error" role="alert">${escapeHtml(error)}</p>` : ''}
+        <footer>
+          <button type="button" data-owner-dialog-cancel ${submitting ? 'disabled' : ''}>Hủy</button>
+          <button type="submit" class="owner-console-${action}" ${submitting || confirmation !== center.id || (action === 'rename' && name.trim().length < 2) ? 'disabled' : ''}>${submitting ? 'Đang xử lý…' : label}</button>
+        </footer>
+      </form>`, 'data-owner-dialog-cancel', submitting)
+  }
+  if (dialog?.kind === 'handoff') {
+    const {mode, submitting, error} = dialog
+    const finalize = mode === 'finalize'
+    const title = finalize ? 'Hoàn tất chuyển giao' : 'Hủy chuyển giao'
+    return wrap(title, `
+      <form data-owner-handoff-action-form>
+        <p>${finalize ? 'Người nhận sẽ sở hữu toàn bộ hệ thống, gồm cả cơ sở lưu trữ và cơ sở đã xóa có thể khôi phục. Quyền Chủ sở hữu hiện tại của bạn sẽ bị thu hồi.' : 'Yêu cầu chuyển giao hiện tại sẽ bị hủy.'}</p>
+        ${error ? `<p class="internal-account-reset-error" role="alert">${escapeHtml(error)}</p>` : ''}
+        <footer>
+          <button type="button" data-owner-dialog-cancel ${submitting ? 'disabled' : ''}>Quay lại</button>
+          <button type="submit" class="owner-console-delete" ${submitting ? 'disabled' : ''}>${submitting ? 'Đang xử lý…' : title}</button>
+        </footer>
+      </form>`, 'data-owner-dialog-cancel', submitting)
+  }
+  const busy = isOwnerConsoleAccountSubmitting()
+  if (state.createConfirm) return wrap(state.createConfirm.mode === 'replace' ? 'Thay Admin cơ sở' : 'Tạo Admin cơ sở', renderInternalCreateAdminConfirm(), 'data-internal-create-admin-cancel', busy)
+  if (state.resetConfirm) return wrap('Cấp lại mật khẩu tạm', renderInternalResetPasswordConfirm(), 'data-internal-reset-cancel', busy)
+  if (state.revokeConfirm) return wrap('Thu hồi quyền Admin', renderInternalRevokeAccessConfirm(), 'data-internal-revoke-cancel', busy)
+  if (state.restoreConfirm) return wrap('Khôi phục quyền Admin', renderInternalRestoreAccessConfirm(), 'data-internal-restore-cancel', busy)
+  if (state.ownerHandoffConfirm) return wrap('Chuyển giao quyền sở hữu', renderInternalOwnerHandoffConfirm(), 'data-internal-owner-handoff-close', busy)
+  if (state.handoff && state.handoff.kind !== 'owner') {
+    const title = state.handoff.kind === 'create' ? 'Bàn giao tài khoản Admin' : 'Bàn giao mật khẩu tạm'
+    return wrap(title, renderInternalPasswordHandoffCard(), 'data-internal-handoff-close', false)
+  }
+  if (dialog?.kind === 'settings') {
+    return wrap('Thiết lập nâng cao', renderOwnerConsoleGovernance(internalCentersListState.centers), 'data-owner-dialog-cancel', busy)
+  }
+  if (dialog?.kind === 'admin' || dialog?.kind === 'admin-info') {
+    const center = getInternalCenterById(dialog.centerId)
+    if (center) return wrap(dialog.kind === 'admin' ? 'Quản lý Admin' : 'Lịch sử và hỗ trợ',
+      renderOwnerConsoleAdminDetails(center, dialog.kind === 'admin-info'), 'data-owner-dialog-cancel', busy)
+  }
+  return ''
+}
+
+function showOwnerConsoleDialog(previousControl) {
+  const dialog = document.querySelector('[data-owner-dialog]')
+  if (!dialog) {
+    if (ownerConsoleReturnFocus) {
+      const opener = document.querySelector(ownerConsoleReturnFocus)
+      const target = opener?.getClientRects().length ? opener : document.querySelector('[data-owner-add-center]')
+      target?.focus({preventScroll: true})
+      ownerConsoleReturnFocus = null
+    } else if (previousControl && document.activeElement === document.body) {
+      document.querySelector(previousControl)?.focus({preventScroll: true})
+    }
+    return
+  }
+  const current = document.activeElement
+  dialog.showModal()
+  if (dialog.contains(current)) current.focus({preventScroll: true})
+  else dialog.querySelector('input:not(:disabled), [autofocus]:not(:disabled)')?.focus({preventScroll: true})
+  const cancel = () => {
+    if (dialog.getAttribute('aria-busy') !== 'true') dialog.querySelector(`[${dialog.dataset.ownerCancel}]`)?.click()
+  }
+  dialog.addEventListener('cancel', event => {
+    event.preventDefault()
+    cancel()
+  })
+  dialog.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return
+    event.preventDefault()
+    event.stopPropagation()
+    cancel()
+  })
+  dialog.querySelector('[data-owner-dialog-close]').addEventListener('click', cancel)
+}
+
+function rememberOwnerConsoleOpener(button) {
+  if (button.closest('[data-owner-dialog]')) return
+  ownerConsoleReturnFocus = getStableElementSelector(button) || '[data-owner-add-center]'
 }
 
 function getInternalAddCenterPreview(centerName) {
@@ -9284,9 +9418,12 @@ async function loadInternalCentersList(userId) {
       throw new Error('Supabase chưa được cấu hình.')
     }
 
-    const { data, error } = await supabase.rpc('owner_control_list_centers')
+    const [{ data, error }, custodianResult] = await Promise.all([
+      supabase.rpc('owner_control_list_centers'),
+      Promise.resolve(supabase.rpc('owner_console_recovery_custodians')).catch(() => null),
+    ])
 
-    if (runId !== internalCentersListRunId) {
+    if (runId !== internalCentersListRunId || cloudStatus.user?.id !== userId) {
       return
     }
 
@@ -9297,6 +9434,7 @@ async function loadInternalCentersList(userId) {
     internalCentersListState = {
       status: 'loaded',
       centers: normalizeInternalCenters(data),
+      custodians: !custodianResult?.error && Array.isArray(custodianResult?.data) ? custodianResult.data : null,
       error: '',
       loadedForUserId: userId,
     }
@@ -9321,6 +9459,7 @@ async function loadInternalCentersList(userId) {
 }
 
 async function handleInternalAddCenterSubmit() {
+  if (ownerConsoleDialog?.kind !== 'add' || internalAddCenterFormState.status === 'submitting') return
   const centerBinding = resolveAppCenterBinding(cloudStatus)
   const access = getInternalCenterConsoleAccess(centerBinding)
   const centerName = String(internalAddCenterFormState.name || '').trim()
@@ -9372,6 +9511,8 @@ async function handleInternalAddCenterSubmit() {
       throw error
     }
 
+    ownerConsoleDialog = null
+    ownerConsoleTab = 'active'
     internalAddCenterFormState = createInternalAddCenterFormState({
       status: 'success',
       success: `Đã tạo cơ sở ${centerName}.`,
@@ -9389,6 +9530,7 @@ async function handleInternalAddCenterSubmit() {
     render()
     await loadInternalCentersList(cloudStatus.user?.id || '')
   } catch (error) {
+    if (ownerConsoleDialog?.kind !== 'add') return
     internalAddCenterFormState = {
       ...internalAddCenterFormState,
       name: centerName,
@@ -9809,6 +9951,7 @@ function closeInternalCreateAdminConfirm() {
 }
 
 async function handleInternalCreateAdminAccount() {
+  if (isOwnerConsoleAccountSubmitting()) return
   const target = internalCenterAdminAccountsState.createConfirm
   if (!target?.centerId) {
     return
@@ -10406,6 +10549,7 @@ function syncInternalAccountAccessFinalButtons() {
 }
 
 async function handleInternalRevokeAdminAccess() {
+  if (isOwnerConsoleAccountSubmitting()) return
   const target = internalCenterAdminAccountsState.revokeConfirm
   if (!target?.centerId || !target?.email) {
     return
@@ -10523,6 +10667,7 @@ function createInternalRevokeAccessIdempotencyKey(centerId) {
 }
 
 async function handleInternalRestoreAdminAccess() {
+  if (isOwnerConsoleAccountSubmitting()) return
   const target = internalCenterAdminAccountsState.restoreConfirm
   if (!target?.centerId || !target?.email) {
     return
@@ -10758,36 +10903,47 @@ function resetCloudRuntimeStateForOwnerCenterSwitch() {
   installationHandoffState = purgeInstallationHandoffState()
 }
 
-async function handleOwnerCenterLifecycle(button) {
+function openOwnerCenterLifecycle(button) {
   const center = getInternalCenterById(button.dataset.centerId)
-  if (!center || button.disabled) return
   const action = button.dataset.ownerCenterAction
+  if (!center || button.disabled || !ownerCenterActions[action]) return
+  ownerConsoleDialog = {kind: 'lifecycle', center, action, name: center.name, confirmation: ''}
+  render()
+}
+
+async function submitOwnerCenterLifecycle() {
+  const dialog = ownerConsoleDialog
+  if (dialog?.kind !== 'lifecycle' || dialog.submitting) return
+  const {center, action, name, confirmation} = dialog
+  if (confirmation !== center.id || (action === 'rename' && name.trim().length < 2)) return
+  if (!getInternalCenterConsoleAccess(resolveAppCenterBinding(cloudStatus)).isOwner) return
   if (getCenterWritesInFlight().length) {
-    window.alert('Vui lòng chờ lưu dữ liệu hoàn tất trước khi thay đổi cơ sở.')
+    dialog.error = 'Vui lòng chờ lưu dữ liệu hoàn tất trước khi thay đổi cơ sở.'
+    render()
     return
   }
-  const name = action === 'rename' ? window.prompt('Tên cơ sở mới:', center.name) : null
-  if (action === 'rename' && !name?.trim()) return
-  const message = action === 'delete'
-    ? 'Xóa cơ sở sẽ khóa truy cập nghiệp vụ, giữ toàn bộ dữ liệu và lịch sử để có thể khôi phục. Đây không phải xóa vĩnh viễn.'
-    : action === 'archive' ? 'Lưu trữ sẽ khóa truy cập nghiệp vụ và giữ nguyên dữ liệu.'
-      : action === 'restore' ? 'Khôi phục sẽ mở lại cơ sở cùng dữ liệu và quyền quản trị hiện có.' : 'Xác nhận đổi tên cơ sở.'
-  const confirmation = window.prompt(`${message}\nNhập mã cơ sở để xác nhận: ${center.id}`)
-  if (confirmation !== center.id) return
-  button.disabled = true
+  dialog.submitting = true
+  dialog.error = ''
+  render()
   try {
     const {error} = await getSupabaseClient().rpc('owner_control_mutate_center', {
       p_center_id: center.id, p_action: action, p_confirmation: confirmation,
-      p_expected_updated_at: center.updatedAt, p_name: name,
+      p_expected_updated_at: center.updatedAt, p_name: action === 'rename' ? name.trim() : null,
     })
     if (error) throw error
-    internalCenterAdminAccountsState = createInternalCenterAdminAccountsState()
-    await syncCloudUser(cloudStatus.user, {force: true, reason: 'owner-center-lifecycle'})
-    window.location.hash = INTERNAL_CENTERS_ROUTE_HASH
-    await loadInternalCentersList(cloudStatus.user?.id || '')
   } catch (error) {
-    window.alert(getCloudErrorMessage(error, 'Không thể thay đổi cơ sở. Hãy tải lại trạng thái và thử lại.'))
-  } finally { button.disabled = false; render() }
+    dialog.submitting = false
+    dialog.error = getCloudErrorMessage(error, 'Không thể thay đổi cơ sở. Hãy tải lại trạng thái và thử lại.')
+    render()
+    return
+  }
+  if (ownerConsoleDialog !== dialog) return
+  ownerConsoleDialog = null
+  ownerConsoleTab = {archive: 'archived', delete: 'deleted', restore: 'active'}[action] || ownerConsoleTab
+  internalCenterAdminAccountsState = createInternalCenterAdminAccountsState()
+  await syncCloudUser(cloudStatus.user, {force: true, reason: 'owner-center-lifecycle'})
+  await loadInternalCentersList(cloudStatus.user?.id || '')
+  render()
 }
 
 async function handleInternalOpenCenter(centerId) {
@@ -10895,48 +11051,85 @@ function normalizeInternalCenters(rows = []) {
 }
 
 function renderInternalCenterAccountManagement() {
-  if (internalCentersListState.status === 'loading' || internalCentersListState.status === 'idle') {
-    return `
-      <section class="internal-account-management" aria-labelledby="internal-account-management-title">
-        <div class="internal-account-management-header">
-          <h2 id="internal-account-management-title">Quản lý tài khoản cơ sở</h2>
-          <span>Owner ops</span>
-        </div>
-        <p class="internal-console-state" role="status">Đang chờ danh sách cơ sở production active...</p>
-      </section>
-    `
-  }
-
-  if (internalCentersListState.status === 'error') {
-    return ''
-  }
-
-  ensureInternalCenterAdminAccountsLoading(cloudStatus.user?.id || '', internalCentersListState.centers)
+  const loaded = internalCentersListState.status === 'loaded'
+  const centers = loaded ? internalCentersListState.centers : []
+  if (loaded) ensureInternalCenterAdminAccountsLoading(cloudStatus.user?.id || '', centers)
+  const groups = [
+    ['active', 'Đang hoạt động', centers.filter(center => center.status === 'active' && !center.deletedAt)],
+    ['archived', 'Đã lưu trữ', centers.filter(center => center.status === 'archived' && !center.deletedAt)],
+    ['deleted', 'Đã xóa', centers.filter(center => center.deletedAt)],
+  ]
+  const paused = centers.filter(center => !center.deletedAt && !['active', 'archived'].includes(center.status))
+  if (paused.length) groups.push(['paused', 'Tạm dừng', paused])
+  const [key, label, rows] = groups.find(([value]) => value === ownerConsoleTab) || groups[0]
 
   return `
     <section class="internal-account-management" aria-labelledby="internal-account-management-title">
-      <div class="internal-account-management-header">
-        <div>
-          <h2 id="internal-account-management-title">Quản lý tài khoản cơ sở</h2>
-          <p>Thiết lập người phụ trách, cấp lại kích hoạt hoặc bàn giao quyền. Thông tin kích hoạt chỉ trao một lần qua kênh riêng; người nhận tự đặt mật khẩu mới.</p>
+      <div class="owner-console-section-header">
+        <h2 id="internal-account-management-title">Quản lý cơ sở</h2>
+        <div class="owner-console-tools">
+          ${centers.length ? `<button type="button" class="owner-console-refresh" data-internal-management-refresh ${isOwnerConsoleAccountSubmitting() ? 'disabled' : ''}>Làm mới trạng thái Admin</button>` : ''}
+          <button type="button" class="owner-console-primary" data-owner-add-center>+ Thêm cơ sở</button>
         </div>
-        <span>Dành cho Owner</span>
       </div>
-      <div class="internal-account-actions"><button type="button" class="internal-account-reset" data-internal-management-refresh ${['createStatus','resetStatus','revokeStatus','restoreStatus','ownerHandoffStatus'].some(key => internalCenterAdminAccountsState[key] === 'submitting') ? 'disabled' : ''}>Tải lại trạng thái</button></div>
-      ${renderInternalCenterAccountStatusNote()}
-      ${internalCentersListState.centers.length
-        ? `<div class="internal-account-card-list">
-            ${internalCentersListState.centers.map(renderInternalCenterAccountCard).join('')}
-          </div>`
-        : '<p class="internal-console-state">Chưa có cơ sở production active để quản lý tài khoản.</p>'}
-      ${renderInternalCreateAdminConfirm()}
-      ${renderInternalResetPasswordConfirm()}
-      ${renderInternalRevokeAccessConfirm()}
-      ${renderInternalRestoreAccessConfirm()}
-      ${renderInternalOwnerHandoffConfirm()}
-      ${renderInternalPasswordHandoffCard()}
+      ${internalAddCenterFormState.success ? `<p class="internal-console-state" role="status">${escapeHtml(internalAddCenterFormState.success)}</p>` : ''}
+      ${!loaded ? `<p class="internal-console-state" role="status">${internalCentersListState.status === 'error' ? 'Không tải được danh sách cơ sở.' : 'Đang tải danh sách cơ sở…'}</p>` : ''}
+      ${centers.length && internalCenterAdminAccountsState.status !== 'loaded' ? renderInternalCenterAccountStatusNote() : ''}
+      ${internalCenterSwitchState.error ? `<p class="internal-console-state is-error" role="alert">${escapeHtml(internalCenterSwitchState.error)}</p>` : ''}
+      ${!internalCenterAdminAccountsState.createConfirm ? renderInternalCreateAdminConfirm() : ''}
+      ${!internalCenterAdminAccountsState.resetConfirm ? renderInternalResetPasswordConfirm() : ''}
+      ${!internalCenterAdminAccountsState.revokeConfirm ? renderInternalRevokeAccessConfirm() : ''}
+      ${!internalCenterAdminAccountsState.restoreConfirm ? renderInternalRestoreAccessConfirm() : ''}
+      ${loaded ? `
+        <div class="owner-console-tabs" role="tablist" aria-label="Trạng thái cơ sở">
+          ${groups.map(([id, name, list]) => `<button type="button" role="tab" id="owner-centers-${id}" data-owner-tab="${id}" aria-selected="${id === key}" aria-controls="owner-centers-panel" tabindex="${id === key ? 0 : -1}">${name} <span>${list.length}</span></button>`).join('')}
+        </div>
+        <section class="owner-console-group" id="owner-centers-panel" role="tabpanel" aria-labelledby="owner-centers-${key}" tabindex="0">
+          ${rows.length ? `<div class="owner-console-cards">${rows.map(renderInternalCenterAccountCard).join('')}</div>`
+            : `<p class="owner-console-empty">${centers.length ? `Không có cơ sở trong mục ${label.toLowerCase()}.` : 'Chưa có cơ sở. Thêm cơ sở để bắt đầu.'}</p>`}
+        </section>
+      ` : ''}
     </section>
   `
+}
+
+function renderOwnerConsoleGovernance(centers) {
+  const records = centers.map(center => ({center, account: getInternalAccountRecord(center.id)}))
+  const pending = records.filter(({account}) => account?.ownerHandoff)
+  const anchor = records.find(({center, account}) => center.status === 'active' && !center.deletedAt &&
+    isAccountGovernanceReady(account?.capability, center.id) && account.ownerMembershipId && account.ownerMembershipVersion)
+  const handoff = internalCenterAdminAccountsState.handoff
+  const custodians = internalCentersListState.loadedForUserId === cloudStatus.user?.id
+    ? internalCentersListState.custodians : null
+  return `
+    <section class="owner-console-governance">
+      <dl class="owner-console-card-meta">
+        <div><dt>Chủ sở hữu hiện tại</dt><dd>${escapeHtml(cloudStatus.user?.email || 'Đang đăng nhập')}</dd></div>
+        <div><dt>Người giữ quyền khôi phục</dt><dd>${Array.isArray(custodians)
+          ? custodians.length ? custodians.map(custodian => `<div><span data-owner-custodian-email>${escapeHtml(custodian.email || 'Tài khoản chưa có email')}</span> · ${custodian.status === 'active' ? 'Đang hoạt động' : 'Đã vô hiệu hóa'}</div>`).join('') : 'Chưa có tài khoản.'
+          : 'Chưa tải được danh sách.'}</dd></div>
+      </dl>
+      <div class="owner-console-transfer">
+        <h3 class="owner-console-dialog-heading">Chuyển giao quyền sở hữu</h3>
+        ${pending.map(({center, account}) => `<div class="owner-console-transfer-status">
+          <p>${['target_ready', 'authority_swapped'].includes(account.ownerHandoff.stage) ? 'Sẵn sàng hoàn tất chuyển giao' : 'Đang chờ người nhận kích hoạt'}</p>
+          <div class="owner-console-card-tools">
+            ${['target_ready', 'authority_swapped'].includes(account.ownerHandoff.stage) ? `<button type="button" data-internal-owner-handoff-action="finalize" data-internal-owner-handoff-center-id="${escapeAttribute(center.id)}">Hoàn tất chuyển giao</button>` : ''}
+            ${account.ownerHandoff.stage !== 'authority_swapped' ? `<button type="button" data-internal-owner-handoff-action="cancel" data-internal-owner-handoff-center-id="${escapeAttribute(center.id)}">Hủy chuyển giao</button>` : ''}
+          </div>
+        </div>`).join('')}
+        ${!pending.length && !internalCenterAdminAccountsState.ownerHandoffConfirm ? (anchor
+          ? `<button type="button" data-internal-owner-handoff-start-center-id="${escapeAttribute(anchor.center.id)}">Chuẩn bị chuyển giao</button>`
+          : '<p class="owner-console-empty">Cần một cơ sở đang hoạt động với dữ liệu quản trị sẵn sàng để chuẩn bị chuyển giao.</p>') : ''}
+        ${!internalCenterAdminAccountsState.ownerHandoffConfirm ? renderInternalOwnerHandoffConfirm() : ''}
+        ${handoff?.kind === 'owner' ? `<div class="internal-account-reset-panel" role="status">
+          <p>Thông tin kích hoạt chỉ có trong lần này. Sao chép và chuyển riêng cho người nhận.</p>
+          <div class="owner-console-card-tools"><button type="button" data-internal-handoff-copy="all">Sao chép thông tin kích hoạt</button><button type="button" data-internal-handoff-close>Đóng</button></div>
+          ${internalCenterAdminAccountsState.handoffCopyMessage ? `<p>${escapeHtml(internalCenterAdminAccountsState.handoffCopyMessage)}</p>` : ''}
+        </div>` : ''}
+      </div>
+      <footer><button type="button" data-owner-dialog-cancel ${isOwnerConsoleAccountSubmitting() ? 'disabled' : ''}>Đóng</button></footer>
+    </section>`
 }
 
 function renderInternalCenterAccountStatusNote() {
@@ -10955,22 +11148,30 @@ function renderInternalCenterAccountStatusNote() {
   return '<p class="internal-console-state is-muted">Mỗi cơ sở tối đa một Admin đang hoạt động. Dữ liệu thuộc cơ sở và không mất khi thay người phụ trách.</p>'
 }
 
-function renderInternalManagementDetails(center, account, presentation) {
+function hasOwnerAdminReview(account, centerId) {
+  return isAccountGovernanceReady(account?.capability, centerId) &&
+    Boolean(account?.managementReview && account.managementReview.status !== 'unavailable')
+}
+
+function renderInternalManagementDetails(center, account) {
   const review = account?.managementReview
+  const reviewAvailable = hasOwnerAdminReview(account, center.id)
+  const needsConflictReview = reviewAvailable && review.reasons.some(reason =>
+    ['multiple_active', 'canonical_mismatch', 'canonical_pending_conflict', 'multiple_candidates'].includes(reason))
   return `
-    ${presentation.blocked ? `<details class="internal-account-reset-panel"><summary>Hướng xử lý cần Owner quyết định</summary>
+    ${needsConflictReview ? `<details><summary>Đối soát người phụ trách</summary>
       <p>Chọn người phụ trách để trao đổi với hỗ trợ. Lựa chọn dưới đây chưa thay đổi tài khoản hoặc quyền.</p>
       <label><input type="radio" name="ch2-choice-${escapeAttribute(center.id)}" value="keep-canonical"> Giữ Admin chính thức hiện tại</label>
       <label><input type="radio" name="ch2-choice-${escapeAttribute(center.id)}" value="choose-pending"> Chọn người mới đang chờ kích hoạt</label>
       <p>Hỗ trợ cần đối soát Admin chính thức và yêu cầu đang mở trước. Không đổi mật khẩu, tự kích hoạt hoặc tạo tài khoản trùng để vượt xung đột.</p>
       <ul>${(review?.reasons || []).map(reason => `<li>${escapeHtml(getManagementReasonLabel(reason))}</li>`).join('')}</ul>
     </details>` : ''}
-    <details class="internal-account-reset-panel"><summary>Lịch sử quản trị</summary>
-      ${review?.status === 'unavailable' || !review ? '<p>Chưa tải được lịch sử. Vui lòng tải lại trạng thái.</p>' : review.history?.length
+    <details><summary>Lịch sử quản trị</summary>
+      ${!reviewAvailable ? '<p>Chưa tải được lịch sử. Vui lòng làm mới trạng thái.</p>' : review.history?.length
         ? `<ol>${review.history.map(event => `<li>${escapeHtml(formatInternalCenterTimestamp(event.created_at))} — ${escapeHtml(getManagementEventLabel(event.event_type))}</li>`).join('')}</ol><p>Hiển thị tối đa 20 sự kiện gần nhất; lịch sử gốc vẫn được bảo toàn.</p>`
         : '<p>Chưa có sự kiện quản trị được ghi nhận.</p>'}
     </details>
-    <details class="internal-account-reset-panel"><summary>Thông tin hỗ trợ</summary>
+    <details><summary>Thông tin hỗ trợ</summary>
       <p>Mã cơ sở: ${escapeHtml(center.id)} · Phiên bản quản trị: ${escapeHtml(account?.governanceVersion || '-')}</p>
       <p>Chỉ cung cấp thông tin trạng thái; không gửi mật khẩu hoặc mã đăng nhập cho hỗ trợ.</p>
     </details>
@@ -10984,77 +11185,96 @@ function renderInternalCenterAccountCard(center) {
     adminAccount?.userId === pendingInternalAccountUserId,
   )
   const hasAdmin = adminAccount?.exists === true
-  const isRevokedAdmin = Boolean(adminAccount?.isRevoked || adminAccount?.state === 'revoked' || adminAccount?.status === 'revoked')
-  const adminEmail = adminAccount?.email || ''
-  const adminLabel = getInternalCenterAdminLabel(adminAccount)
-  const accountStatus = getInternalCenterAccountStatus(adminAccount)
-  const copied = internalCenterAdminAccountsState.copiedCenterId === center.id
   const presentation = getInternalAdminPresentation(adminAccount)
-  const governanceReady = isAccountGovernanceReady(adminAccount?.capability, center.id) && !presentation.blocked
-  const needsRepair = adminAccount?.commandState === 'repair_required'
-  const replacementRepairReady = Boolean(
-    isAccountGovernanceReady(adminAccount?.capability, center.id) &&
-    adminAccount?.managementReview && adminAccount.managementReview.status !== 'unavailable' &&
-    adminAccount.managementReview.reasons.every(reason => ['repair_required', 'stale_command'].includes(reason)) &&
-    needsRepair &&
-    adminAccount?.commandAction === 'replace_admin' &&
-    adminAccount?.commandStage === 'authority_swapped' &&
-    adminAccount?.commandId,
-  )
-  const resetEnabled = Boolean(governanceReady && !needsRepair &&
-    (adminAccount?.isActive || canReissueInitialCredential(adminAccount)) && adminEmail && !isRevokedAdmin)
-  const isResetting = internalCenterAdminAccountsState.resetStatus === 'submitting' &&
-    internalCenterAdminAccountsState.resetCenterId === center.id
+  const active = center.status === 'active' && !center.deletedAt
+  const accountKnown = isAccountGovernanceReady(adminAccount?.capability, center.id)
+  const reviewAvailable = hasOwnerAdminReview(adminAccount, center.id)
+  const adminLoading = ['idle', 'loading'].includes(internalCenterAdminAccountsState.status)
+  const verifiedEmpty = reviewAvailable && !presentation.blocked && adminAccount?.exists === false
   const createEnabled = Boolean(
     center.environment === 'production' &&
-      center.status === 'active' &&
+      active &&
       internalCenterAdminAccountsState.status === 'loaded' &&
-      governanceReady &&
-      adminAccount?.exists === false &&
-      !isRevokedAdmin,
+      verifiedEmpty &&
+      !adminAccount.isRevoked && adminAccount.state !== 'revoked' && adminAccount.status !== 'revoked',
   )
   const isCreating = internalCenterAdminAccountsState.createStatus === 'submitting' &&
     internalCenterAdminAccountsState.createCenterId === center.id
-  const createButtonLabel = isCreating
-    ? 'Đang tạo admin...'
-    : hasAdmin
-      ? 'Đã có admin'
-      : createEnabled ? 'Thiết lập Admin' : 'Chưa sẵn sàng'
-  const revokeEnabled = Boolean(governanceReady && !needsRepair && adminAccount?.isActive && adminEmail && !isRevokedAdmin)
-  const restoreEnabled = Boolean(isRevokedAdmin && adminEmail && canLiveRestoreInternalAccount({
-    centerId: center.id,
-    email: adminEmail,
-  }))
-  const revokeButtonLabel = restoreEnabled
-    ? 'Đã thu hồi quyền'
-    : 'Thu hồi quyền'
+  const canOpen = canOpenInternalCenter(center)
+  const switching = internalCenterSwitchState.status === 'switching'
+  const centerId = escapeAttribute(center.id)
+  const adminLabel = accountKnown && hasAdmin ? adminAccount.email || getInternalCenterAdminLabel(adminAccount)
+    : verifiedEmpty ? 'Chưa có Admin' : adminLoading ? 'Đang tải…' : 'Chưa xác minh'
 
   return `
     <article class="internal-account-card ${isFocusedAccount ? 'is-focused-account' : ''}" ${isFocusedAccount ? 'data-internal-account-focused tabindex="-1"' : ''}>
       <div class="internal-account-card-title">
-        <h3>${escapeHtml(center.name || center.id)}</h3>
-        <span class="${hasAdmin ? 'is-ready' : 'is-pending'}">${escapeHtml(accountStatus)}</span>
+        <div><h4>${escapeHtml(center.name || center.id)}</h4><code>${escapeHtml(center.id)}</code></div>
+        <div class="owner-console-card-heading-actions">
+          <span class="owner-console-status" data-state="${active ? 'active' : center.deletedAt ? 'deleted' : 'archived'}">${escapeHtml(center.deletedAt ? 'Đã xóa' : centerLifecycleLabel(center))}</span>
+          <details class="owner-console-card-advanced" ${ownerConsoleMenu === center.id ? 'open' : ''}>
+            <summary data-owner-menu="${centerId}" aria-label="Thao tác với ${escapeAttribute(center.name || center.id)}">⋯</summary>
+            <div class="owner-console-menu">
+              ${!center.deletedAt ? `<button type="button" data-owner-center-action="rename" data-center-id="${centerId}">Chỉnh sửa thông tin</button>
+                ${active ? `<button type="button" class="owner-console-archive" data-owner-center-action="archive" data-center-id="${centerId}">Lưu trữ</button>` : ''}
+                <button type="button" class="owner-console-danger" data-owner-center-action="delete" data-center-id="${centerId}">Xóa có thể khôi phục</button>` : ''}
+              ${!active ? `<button type="button" class="owner-console-restore" data-owner-center-action="restore" data-center-id="${centerId}">Khôi phục</button>` : ''}
+              <button type="button" data-owner-admin-details="${centerId}" aria-haspopup="dialog">Lịch sử và hỗ trợ</button>
+            </div>
+          </details>
+        </div>
       </div>
-      <p class="internal-account-copy-message" role="status">${escapeHtml(presentation.note)}</p>
-      <dl class="internal-account-meta"><div><dt>Admin cơ sở</dt><dd class="internal-account-email">${escapeHtml(adminLabel)}</dd></div></dl>
-      ${renderInternalManagementDetails(center, adminAccount, presentation)}
+      <dl class="owner-console-card-meta">
+        <div class="owner-console-admin"><dt>Admin cơ sở</dt><dd><span>${escapeHtml(adminLabel)}</span>${reviewAvailable && hasAdmin ? `<small>${escapeHtml(getInternalCenterAccountStatus(adminAccount))}</small>` : ''}</dd></div>
+        <div><dt>Cập nhật</dt><dd>${escapeHtml(formatInternalCenterTimestamp(center.updatedAt))}</dd></div>
+      </dl>
+      ${!reviewAvailable && !adminLoading ? `<p class="owner-console-admin-warning" role="status">${ownerAdminUnavailableMessage}</p>` : ''}
+      <div class="owner-console-card-tools">
+        ${canOpen ? `<button type="button" class="internal-centers-open" data-internal-open-center-id="${centerId}" ${switching ? 'disabled' : ''}>Mở Desktop cơ sở</button>` : ''}
+        ${createEnabled ? `<button type="button" class="internal-account-create" data-internal-create-admin-center-id="${centerId}" ${isCreating ? 'disabled' : ''}>Tạo Admin</button>`
+          : reviewAvailable && (hasAdmin || presentation.blocked)
+            ? `<button type="button" data-owner-manage-admin="${centerId}" aria-haspopup="dialog">${active && hasAdmin ? 'Quản lý Admin' : 'Xem thông tin Admin'}</button>` : ''}
+      </div>
+    </article>
+  `
+}
+
+function renderOwnerConsoleAdminDetails(center, infoOnly) {
+  const adminAccount = getInternalAccountRecord(center.id)
+  const adminEmail = adminAccount?.email || ''
+  const centerId = escapeAttribute(center.id)
+  const active = center.status === 'active' && !center.deletedAt
+  const presentation = getInternalAdminPresentation(adminAccount)
+  const reviewAvailable = hasOwnerAdminReview(adminAccount, center.id)
+  const governanceReady = reviewAvailable && !presentation.blocked
+  const needsRepair = adminAccount?.commandState === 'repair_required'
+  const revoked = Boolean(adminAccount?.isRevoked || adminAccount?.state === 'revoked' || adminAccount?.status === 'revoked')
+  const replacementRepairReady = Boolean(
+    reviewAvailable && adminAccount.managementReview.reasons.every(reason => ['repair_required', 'stale_command'].includes(reason)) &&
+    needsRepair && adminAccount.commandAction === 'replace_admin' && adminAccount.commandStage === 'authority_swapped' && adminAccount.commandId,
+  )
+  const resetEnabled = Boolean(governanceReady && !needsRepair &&
+    (adminAccount?.isActive || canReissueInitialCredential(adminAccount)) && adminEmail && !revoked)
+  const isResetting = internalCenterAdminAccountsState.resetStatus === 'submitting' &&
+    internalCenterAdminAccountsState.resetCenterId === center.id
+  const revokeEnabled = Boolean(governanceReady && !needsRepair && adminAccount?.isActive && adminEmail && !revoked)
+  const restoreEnabled = Boolean(reviewAvailable && revoked && adminEmail && canLiveRestoreInternalAccount({centerId: center.id, email: adminEmail}))
+  const copied = internalCenterAdminAccountsState.copiedCenterId === center.id
+  return `
+    <div class="owner-console-admin-details">
+      <p class="owner-dialog-subject"><strong>${escapeHtml(center.name || center.id)}</strong><code>${escapeHtml(center.id)}</code></p>
+      ${!reviewAvailable ? `<p class="owner-console-admin-warning" role="status">${ownerAdminUnavailableMessage}</p>` :
+        !infoOnly ? `<p>${escapeHtml(active ? presentation.note : 'Khôi phục cơ sở trước khi thay đổi quyền Admin.')}</p>` : ''}
+      ${!infoOnly && active && reviewAvailable ? `
       <div class="internal-account-actions" aria-label="Hành động tài khoản cơ sở">
-        <button
-          type="button"
-          class="internal-account-create"
-          data-internal-create-admin-center-id="${escapeAttribute(center.id)}"
-          ${createEnabled && !isCreating ? '' : 'disabled'}
-        >
-          ${escapeHtml(createButtonLabel)}
-        </button>
-        <button
+        ${resetEnabled ? `<button
           type="button"
           class="internal-account-reset"
           data-internal-reset-admin-center-id="${escapeAttribute(center.id)}"
           ${resetEnabled && !isResetting ? '' : 'disabled'}
         >
-          ${isResetting ? 'Đang xử lý...' : canReissueInitialCredential(adminAccount) ? 'Cấp lại kích hoạt' : 'Đặt lại mật khẩu'}
-        </button>
+          ${isResetting ? 'Đang xử lý…' : 'Cấp lại mật khẩu tạm'}
+        </button>` : ''}
         ${replacementRepairReady ? `
           <button
             type="button"
@@ -11062,54 +11282,30 @@ function renderInternalCenterAccountCard(center) {
             data-internal-repair-admin-replacement-center-id="${escapeAttribute(center.id)}"
             data-internal-repair-admin-replacement-command-id="${escapeAttribute(adminAccount.commandId)}"
           >Hoàn tất thay Admin</button>
-        ` : `
+        ` : governanceReady && !needsRepair && adminAccount?.isActive && !revoked ? `
           <button
             type="button"
             class="internal-account-reset"
             data-internal-replace-admin-center-id="${escapeAttribute(center.id)}"
-            ${governanceReady && !needsRepair && adminAccount?.isActive && !isRevokedAdmin ? '' : 'disabled'}
           >Thay Admin</button>
-        `}
-        <button
+        ` : ''}
+        ${revokeEnabled ? `<button
           type="button"
           class="internal-account-revoke"
           data-internal-revoke-admin-center-id="${escapeAttribute(center.id)}"
           ${revokeEnabled ? '' : 'disabled'}
         >
-          ${escapeHtml(revokeButtonLabel)}
-        </button>
-        <button
+          Thu hồi quyền
+        </button>` : ''}
+        ${restoreEnabled ? `<button
           type="button"
           class="internal-account-restore"
           data-internal-restore-admin-center-id="${escapeAttribute(center.id)}"
           ${restoreEnabled ? '' : 'disabled'}
         >
-          ${restoreEnabled ? 'Khôi phục quyền' : 'Khôi phục quyền'}
-        </button>
-        ${adminAccount?.ownerHandoff ? `
-          <button
-            type="button"
-            class="internal-account-reset"
-            data-internal-owner-handoff-action="finalize"
-            data-internal-owner-handoff-center-id="${escapeAttribute(center.id)}"
-            ${['target_ready', 'authority_swapped'].includes(adminAccount.ownerHandoff.stage) ? '' : 'disabled'}
-          >Hoàn tất bàn giao Owner</button>
-          <button
-            type="button"
-            class="internal-account-reset"
-            data-internal-owner-handoff-action="cancel"
-            data-internal-owner-handoff-center-id="${escapeAttribute(center.id)}"
-            ${adminAccount.ownerHandoff.stage === 'authority_swapped' ? 'disabled' : ''}
-          >Hủy bàn giao</button>
-        ` : `
-          <button
-            type="button"
-            class="internal-account-reset"
-            data-internal-owner-handoff-start-center-id="${escapeAttribute(center.id)}"
-            ${governanceReady ? '' : 'disabled'}
-          >Bàn giao Owner</button>
-        `}
-        <button
+          Khôi phục quyền
+        </button>` : ''}
+        ${adminEmail ? `<button
           type="button"
           class="internal-account-copy"
           data-internal-copy-admin-email="${escapeAttribute(adminEmail)}"
@@ -11117,19 +11313,14 @@ function renderInternalCenterAccountCard(center) {
           ${adminEmail ? '' : 'disabled'}
         >
           ${copied ? 'Đã copy email' : 'Copy email'}
-        </button>
-      </div>
+        </button>` : ''}
+      </div>` : ''}
       ${internalCenterAdminAccountsState.copyMessage ? `
         <p class="internal-account-copy-message" role="status">${escapeHtml(internalCenterAdminAccountsState.copyMessage)}</p>
       ` : ''}
-      ${isRevokedAdmin ? `
-        <p class="internal-account-copy-message" role="status">
-          ${restoreEnabled
-            ? 'Admin này hiện không còn quyền truy cập cơ sở. Có thể khôi phục quyền nếu cần.'
-            : 'Admin này hiện không còn quyền truy cập cơ sở. Thao tác khôi phục cho cơ sở này chưa được bật.'}
-        </p>
-      ` : ''}
-    </article>
+      ${renderInternalManagementDetails(center, adminAccount)}
+      <footer><button type="button" data-owner-dialog-cancel>Đóng</button></footer>
+    </div>
   `
 }
 
@@ -11160,7 +11351,7 @@ function renderInternalRevokeAccessConfirm() {
 
   return `
     <div class="internal-account-revoke-modal" role="presentation">
-      <div class="internal-account-revoke-window" role="dialog" aria-modal="true" aria-labelledby="internal-revoke-title">
+      <div class="internal-account-revoke-window">
         <div class="internal-account-revoke-heading">
           <div>
             <h3 id="internal-revoke-title">Thu hồi quyền admin cơ sở</h3>
@@ -11191,12 +11382,6 @@ function renderInternalRevokeAccessConfirm() {
             <dd class="internal-account-email">${escapeHtml(confirm.email)}</dd>
           </div>
         </dl>
-        <ul class="internal-account-revoke-warning">
-          <li>Admin này sẽ không còn quyền truy cập cơ sở sau khi thu hồi.</li>
-          <li>Thao tác này không xóa học viên, lịch học hoặc dữ liệu cơ sở.</li>
-          <li>Tài khoản đăng nhập vẫn tồn tại, chỉ quyền tại cơ sở này bị thu hồi.</li>
-          <li>Chỉ owner mới được thực hiện thao tác này.</li>
-        </ul>
         <label class="internal-account-revoke-typed">
           <span>Nhập REVOKE để xác nhận</span>
           <input
@@ -11232,19 +11417,6 @@ function renderInternalRevokeAccessConfirm() {
             Thu hồi quyền
           </button>
         </div>
-        <p class="internal-account-revoke-helper">
-          ${liveAllowed
-            ? 'Sau khi thu hồi thành công, hệ thống giữ thông tin admin để có thể khôi phục ngay.'
-            : 'Để tránh thao tác nhầm trên cơ sở đang vận hành, chức năng này hiện chỉ bật cho cơ sở đã được chọn để kiểm thử.'}
-        </p>
-        <div class="internal-account-restore-placeholder" aria-label="Thiết kế khôi phục quyền tương lai">
-          <strong>Sau khi thu hồi quyền</strong>
-          <p>Admin sẽ không còn quyền truy cập cơ sở này. Owner có thể khôi phục quyền hoặc tạo admin mới khi chức năng tương ứng được bật.</p>
-          <div>
-            <button type="button" disabled>Khôi phục quyền</button>
-            <button type="button" disabled>Tạo admin mới</button>
-          </div>
-        </div>
       </div>
     </div>
   `
@@ -11272,7 +11444,7 @@ function renderInternalRestoreAccessConfirm() {
 
   return `
     <div class="internal-account-revoke-modal" role="presentation">
-      <div class="internal-account-revoke-window" role="dialog" aria-modal="true" aria-labelledby="internal-restore-title">
+      <div class="internal-account-revoke-window">
         <div class="internal-account-revoke-heading">
           <div>
             <h3 id="internal-restore-title">Khôi phục quyền admin cơ sở</h3>
@@ -11355,7 +11527,7 @@ function renderInternalCreateAdminConfirm() {
   }
 
   return `
-    <div class="internal-account-reset-panel" role="dialog" aria-modal="false" aria-labelledby="internal-create-admin-title">
+    <div class="internal-account-reset-panel">
       <div>
         <h3 id="internal-create-admin-title">${confirm.mode === 'replace' ? 'Thay Admin cơ sở?' : 'Tạo Admin cơ sở?'}</h3>
         <p>${confirm.mode === 'replace' ? 'Admin hiện tại chỉ bị thu hồi sau khi người mới đổi mật khẩu thành công.' : 'Bạn đang tạo tài khoản Admin cho:'}</p>
@@ -11381,7 +11553,7 @@ function renderInternalCreateAdminConfirm() {
       <div class="internal-account-reset-actions">
         <button type="button" data-internal-create-admin-cancel ${isSubmitting ? 'disabled' : ''}>Hủy</button>
         <button type="button" data-internal-create-admin-confirm ${isSubmitting ? 'disabled' : ''}>
-          ${isSubmitting ? 'Đang tạo admin...' : 'Tạo admin'}
+          ${isSubmitting ? 'Đang xử lý…' : confirm.mode === 'replace' ? 'Thay Admin' : 'Tạo Admin'}
         </button>
       </div>
     </div>
@@ -11406,7 +11578,7 @@ function renderInternalResetPasswordConfirm() {
   }
 
   return `
-    <div class="internal-account-reset-panel" role="dialog" aria-modal="false" aria-labelledby="internal-reset-title">
+    <div class="internal-account-reset-panel">
       <div>
         <h3 id="internal-reset-title">Tạo mật khẩu tạm mới?</h3>
         <p>Bạn đang tạo mật khẩu tạm mới cho admin cơ sở:</p>
@@ -11433,17 +11605,10 @@ function renderInternalPasswordHandoffCard() {
     return ''
   }
 
-  const title = handoff.kind === 'create'
-    ? 'Đã tạo tài khoản admin cơ sở'
-    : 'Đã tạo mật khẩu tạm mới'
-
   return `
-    <div class="internal-password-handoff" role="dialog" aria-modal="false" aria-labelledby="internal-handoff-title">
+    <div class="internal-password-handoff">
       <div class="internal-password-handoff-header">
-        <div>
-          <h3 id="internal-handoff-title">${escapeHtml(title)}</h3>
-          <p>Mật khẩu này chỉ hiển thị trong lần này. Hãy copy và gửi riêng cho admin cơ sở.</p>
-        </div>
+        <p>Mật khẩu tạm chỉ hiển thị trong lần này. Gửi riêng thông tin cho Admin. Người nhận phải đặt mật khẩu mới khi đăng nhập.</p>
       </div>
       <dl class="internal-password-handoff-details">
         <div>
@@ -11451,7 +11616,7 @@ function renderInternalPasswordHandoffCard() {
           <dd>${escapeHtml(handoff.centerName)}</dd>
         </div>
         <div>
-          <dt>Tài khoản</dt>
+          <dt>Email đăng nhập</dt>
           <dd class="internal-account-email">${escapeHtml(handoff.email)}</dd>
         </div>
         <div>
@@ -11460,9 +11625,9 @@ function renderInternalPasswordHandoffCard() {
         </div>
       </dl>
       <div class="internal-password-handoff-actions">
-        <button type="button" data-internal-handoff-copy="email">Copy email</button>
-        <button type="button" data-internal-handoff-copy="password">Copy mật khẩu</button>
-        <button type="button" data-internal-handoff-copy="all">Copy toàn bộ</button>
+        <button type="button" data-internal-handoff-copy="email">Sao chép email</button>
+        <button type="button" data-internal-handoff-copy="password">Sao chép mật khẩu</button>
+        <button type="button" class="owner-console-primary" data-internal-handoff-copy="all">Sao chép thông tin</button>
         <button type="button" data-internal-handoff-close>Tôi đã lưu</button>
       </div>
       ${internalCenterAdminAccountsState.handoffCopyMessage ? `
@@ -11521,94 +11686,6 @@ function getInternalCenterAccountUnknownLabel() {
   }
 
   return 'Chưa tải'
-}
-
-function renderInternalCentersList() {
-  if (internalCentersListState.status === 'loading' || internalCentersListState.status === 'idle') {
-    return '<p class="internal-console-state" role="status">Đang tải danh sách cơ sở...</p>'
-  }
-
-  if (internalCentersListState.status === 'error') {
-    return `
-      <div class="internal-console-state is-error" role="alert">
-        <strong>Không tải được danh sách cơ sở.</strong>
-        <span>${escapeHtml(internalCentersListState.error || 'Vui lòng kiểm tra quyền đọc centers.')}</span>
-      </div>
-    `
-  }
-
-  if (!internalCentersListState.centers.length) {
-    return '<p class="internal-console-state">Chưa có cơ sở. Owner có thể tạo cơ sở đầu tiên bằng biểu mẫu phía trên.</p>'
-  }
-
-  return `
-    <div class="internal-centers-list" aria-label="Danh sách cơ sở">
-      <div class="internal-centers-filter-note">
-        <span>Môi trường: production</span>
-        <span>Đang hoạt động · Lưu trữ · Đã xóa</span>
-      </div>
-      ${internalCenterSwitchState.error ? `
-        <p class="internal-console-state is-error" role="alert">
-          ${escapeHtml(internalCenterSwitchState.error)}
-        </p>
-      ` : ''}
-      <div class="internal-centers-table-wrap">
-        <table class="internal-centers-table">
-          <thead>
-            <tr>
-              <th>Tên cơ sở</th>
-              <th>Mã cơ sở</th>
-              <th>Slug</th>
-              <th>Môi trường</th>
-              <th>Trạng thái</th>
-              <th>Cập nhật</th>
-              <th>Ngày tạo</th>
-              <th>Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${internalCentersListState.centers.map(renderInternalCenterRow).join('')}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  `
-}
-
-function renderInternalCenterRow(center) {
-  const currentCenterId = getCurrentResolvedCenterId()
-  const canOpenCenter = canOpenInternalCenter(center)
-  const isCurrentCenter = center.id === currentCenterId
-  const isSwitching = internalCenterSwitchState.status === 'switching' &&
-    internalCenterSwitchState.centerId === center.id
-  const buttonLabel = isSwitching
-    ? 'Đang mở...'
-    : isCurrentCenter ? 'Đang mở' : 'Mở OS cơ sở'
-
-  return `
-    <tr>
-      <td>${escapeHtml(center.name || center.id)}</td>
-      <td><code>${escapeHtml(center.id)}</code></td>
-      <td>${escapeHtml(center.slug || '-')}</td>
-      <td>${escapeHtml(center.environment || '-')}</td>
-      <td>${escapeHtml(centerLifecycleLabel(center))}</td>
-      <td>${escapeHtml(formatInternalCenterTimestamp(center.updatedAt))}</td>
-      <td>${escapeHtml(formatInternalCenterTimestamp(center.createdAt))}</td>
-      <td>
-        <button
-          type="button"
-          class="internal-centers-open"
-          data-internal-open-center-id="${escapeHtml(center.id)}"
-          ${canOpenCenter && !isCurrentCenter && !isSwitching ? '' : 'disabled'}
-        >
-          ${escapeHtml(buttonLabel)}
-        </button>
-        ${!center.deletedAt ? `<button type="button" data-owner-center-action="rename" data-center-id="${escapeAttribute(center.id)}">Sửa tên</button>` : ''}
-        ${center.status === 'active' && !center.deletedAt ? `<button type="button" data-owner-center-action="archive" data-center-id="${escapeAttribute(center.id)}">Lưu trữ</button>` : `<button type="button" data-owner-center-action="restore" data-center-id="${escapeAttribute(center.id)}">Khôi phục</button>`}
-        ${!center.deletedAt ? `<button type="button" data-owner-center-action="delete" data-center-id="${escapeAttribute(center.id)}">Xóa cơ sở</button>` : ''}
-      </td>
-    </tr>
-  `
 }
 
 function formatInternalCenterTimestamp(value) {
@@ -12246,13 +12323,14 @@ function renderInternalOwnerHandoffConfirm() {
         <p>Owner hiện tại vẫn giữ quyền cho tới khi người nhận đổi mật khẩu và bạn xác nhận bước cuối.</p>
         <label>
           <span>Họ tên người nhận</span>
-          <input name="displayName" required ${submitting ? 'disabled' : ''} />
+          <input name="displayName" value="${escapeAttribute(confirm.displayName || '')}" required ${submitting ? 'disabled' : ''} />
         </label>
         <label>
           <span>Email đăng nhập mới</span>
-          <input type="email" name="targetEmail" autocomplete="off" required ${submitting ? 'disabled' : ''} />
+          <input type="email" name="targetEmail" value="${escapeAttribute(confirm.targetEmail || '')}" autocomplete="off" required ${submitting ? 'disabled' : ''} />
         </label>
       </div>
+      ${internalCenterAdminAccountsState.ownerHandoffError ? `<p class="internal-account-reset-error" role="alert">${escapeHtml(internalCenterAdminAccountsState.ownerHandoffError)}</p>` : ''}
       <div class="internal-account-reset-actions">
         <button type="button" data-internal-owner-handoff-close ${submitting ? 'disabled' : ''}>Hủy</button>
         <button type="submit" ${submitting ? 'disabled' : ''}>${submitting ? 'Đang chuẩn bị...' : 'Chuẩn bị bàn giao'}</button>
@@ -13386,11 +13464,15 @@ function closeInternalOwnerHandoffConfirm() {
 }
 
 async function handleInternalOwnerHandoffPrepare(form) {
+  if (isOwnerConsoleAccountSubmitting()) return
   const target = internalCenterAdminAccountsState.ownerHandoffConfirm
+  if (!target) return
   const formData = new FormData(form)
-  const reviewedEmail = validateReviewedAccountEmail(formData.get('targetEmail'))
+  target.targetEmail = String(formData.get('targetEmail') || '')
+  target.displayName = String(formData.get('displayName') || '')
+  const reviewedEmail = validateReviewedAccountEmail(target.targetEmail)
   const displayName = String(formData.get('displayName') || '').trim()
-  if (!target || !reviewedEmail.ok || !displayName) {
+  if (!reviewedEmail.ok || !displayName) {
     internalCenterAdminAccountsState = {
       ...internalCenterAdminAccountsState,
       ownerHandoffStatus: 'error',
@@ -13450,16 +13532,25 @@ async function handleInternalOwnerHandoffPrepare(form) {
   }
 }
 
-async function handleInternalOwnerHandoffAction(centerId, mode) {
-  const commandId = getInternalAccountRecord(centerId)?.ownerHandoff?.command_id
-  if (!commandId || !['finalize', 'cancel'].includes(mode)) return
-  if (mode === 'finalize' && !window.confirm('Xác nhận bàn giao Owner TOÀN HỆ THỐNG, gồm tất cả cơ sở đang hoạt động, lưu trữ và đã xóa có thể khôi phục? Quyền Owner của bạn sẽ bị thu hồi.')) return
+async function handleInternalOwnerHandoffAction() {
+  const dialog = ownerConsoleDialog
+  if (dialog?.kind !== 'handoff' || dialog.submitting || isOwnerConsoleAccountSubmitting()) return
+  const {centerId, mode, commandId} = dialog
+  if (getInternalAccountRecord(centerId)?.ownerHandoff?.command_id !== commandId) {
+    dialog.error = 'Yêu cầu chuyển giao đã thay đổi. Hãy đóng cửa sổ và tải lại trạng thái.'
+    render()
+    return
+  }
+  dialog.submitting = true
+  dialog.error = ''
+  render()
   try {
     const supabase = getSupabaseClient()
     const { data, error } = await supabase.functions.invoke('manage-owner-handoff', {
       body: { mode, command_id: commandId },
     })
     if (error || !data?.ok) throw error || new Error(data?.code || 'handoff_action_failed')
+    ownerConsoleDialog = mode === 'cancel' ? dialog.parent : null
     internalCenterAdminAccountsState = {
       ...internalCenterAdminAccountsState,
       ownerHandoffStatus: mode === 'finalize' ? 'complete' : 'cancelled',
@@ -13474,11 +13565,8 @@ async function handleInternalOwnerHandoffAction(centerId, mode) {
       void loadInternalCenterAdminAccounts(cloudStatus.user?.id || '', internalCentersListState.centers)
     }
   } catch (error) {
-    internalCenterAdminAccountsState = {
-      ...internalCenterAdminAccountsState,
-      ownerHandoffStatus: 'error',
-      ownerHandoffError: getAccountLifecycleErrorMessage(error, 'Không hoàn tất được bàn giao Owner.'),
-    }
+    dialog.submitting = false
+    dialog.error = getAccountLifecycleErrorMessage(error, 'Không hoàn tất được chuyển giao quyền sở hữu.')
     render()
   }
 }
@@ -14281,6 +14369,7 @@ function renderStartMenu() {
     <nav class="start-menu" id="start-menu" aria-label="Start menu">
       <div class="start-menu-section">
         <button type="button" data-action="show-desktop">Về desktop</button>
+        ${getInternalCenterConsoleAccess(resolveAppCenterBinding(cloudStatus)).isOwner ? '<button type="button" data-open-owner-console>Quản trị hệ thống iChess</button>' : ''}
         <button type="button" data-view-mode="grid">Dạng ô vuông</button>
         <button type="button" data-view-mode="list">Dạng danh sách</button>
         <button type="button" data-cloud-action="logout">Đăng xuất</button>
@@ -16267,6 +16356,13 @@ async function syncCloudUser(user, { force = false, reason = '' } = {}) {
   }
 
   const syncId = ++cloudUserSyncId
+  if (user?.id !== cloudStatus.user?.id) {
+    ownerConsoleDialog = null
+    ownerConsoleReturnFocus = null
+    ownerConsoleTab = 'active'
+    ownerConsoleMenu = ''
+    internalAddCenterFormState = createInternalAddCenterFormState()
+  }
   setCurrentNotificationAccountId(user?.id || '')
   activeNotificationAccountId = user?.id || ''
   notificationRefreshRunId += 1
@@ -23372,13 +23468,8 @@ function bindEvents() {
     }
 
     const preview = getInternalAddCenterPreview(internalAddCenterFormState.name)
-    const slugPreview = document.querySelector('[data-internal-add-center-preview="slug"]')
     const centerIdPreview = document.querySelector('[data-internal-add-center-preview="centerId"]')
     const submitButton = document.querySelector('[data-internal-add-center-submit]')
-
-    if (slugPreview) {
-      slugPreview.textContent = preview.slug || '-'
-    }
 
     if (centerIdPreview) {
       centerIdPreview.textContent = preview.centerId || '-'
@@ -23395,7 +23486,114 @@ function bindEvents() {
   })
 
   document.querySelectorAll('[data-owner-center-action]').forEach(button => {
-    button.addEventListener('click', () => { void handleOwnerCenterLifecycle(button) })
+    button.addEventListener('click', () => {
+      const menu = button.closest('details')
+      ownerConsoleMenu = ''
+      menu.open = false
+      rememberOwnerConsoleOpener(menu.querySelector('summary'))
+      openOwnerCenterLifecycle(button)
+    })
+  })
+
+  document.querySelector('[data-owner-add-center]')?.addEventListener('click', event => {
+    rememberOwnerConsoleOpener(event.currentTarget)
+    internalAddCenterFormState = createInternalAddCenterFormState()
+    ownerConsoleDialog = {kind: 'add'}
+    render()
+  })
+  document.querySelector('[data-owner-dialog-cancel]')?.addEventListener('click', () => {
+    const closing = ownerConsoleDialog
+    ownerConsoleDialog = closing?.parent || null
+    if (closing?.kind === 'settings' && internalCenterAdminAccountsState.handoff?.kind === 'owner') {
+      closeInternalPasswordHandoff()
+      return
+    }
+    render()
+  })
+  document.querySelector('[data-owner-settings]')?.addEventListener('click', event => {
+    rememberOwnerConsoleOpener(event.currentTarget)
+    ownerConsoleDialog = {kind: 'settings'}
+    render()
+  })
+  const lifecycleForm = document.querySelector('[data-owner-lifecycle-form]')
+  lifecycleForm?.addEventListener('input', () => {
+    const dialog = ownerConsoleDialog
+    dialog.name = lifecycleForm.elements.namedItem('name')?.value ?? dialog.name
+    dialog.confirmation = lifecycleForm.elements.namedItem('confirmation').value
+    lifecycleForm.querySelector('[type=submit]').disabled = dialog.confirmation !== dialog.center.id ||
+      (dialog.action === 'rename' && dialog.name.trim().length < 2)
+  })
+  lifecycleForm?.addEventListener('submit', event => {
+    event.preventDefault()
+    void submitOwnerCenterLifecycle()
+  })
+  document.querySelector('[data-owner-handoff-action-form]')?.addEventListener('submit', event => {
+    event.preventDefault()
+    void handleInternalOwnerHandoffAction()
+  })
+  document.querySelectorAll('[data-owner-manage-admin], [data-owner-admin-details]').forEach(button => {
+    button.addEventListener('click', () => {
+      const menu = button.closest('details')
+      if (menu) {
+        ownerConsoleMenu = ''
+        menu.open = false
+      }
+      rememberOwnerConsoleOpener(menu?.querySelector('summary') || button)
+      ownerConsoleDialog = {
+        kind: menu ? 'admin-info' : 'admin',
+        centerId: button.dataset.ownerManageAdmin || button.dataset.ownerAdminDetails,
+      }
+      render()
+    })
+  })
+  const ownerTabs = Array.from(document.querySelectorAll('[data-owner-tab]'))
+  const selectOwnerTab = button => {
+    ownerConsoleTab = button.dataset.ownerTab
+    ownerConsoleMenu = ''
+    render()
+    document.getElementById(button.id)?.focus({preventScroll: true})
+  }
+  ownerTabs.forEach((button, index) => {
+    button.addEventListener('click', () => selectOwnerTab(button))
+    button.addEventListener('keydown', event => {
+      const targets = {
+        ArrowLeft: (index + ownerTabs.length - 1) % ownerTabs.length,
+        ArrowRight: (index + 1) % ownerTabs.length,
+        Home: 0,
+        End: ownerTabs.length - 1,
+      }
+      if (!Object.hasOwn(targets, event.key)) return
+      event.preventDefault()
+      selectOwnerTab(ownerTabs[targets[event.key]])
+    })
+  })
+  const ownerConsole = document.querySelector('.owner-console')
+  ownerConsole?.addEventListener('click', event => {
+    const summary = event.target.closest('[data-owner-menu]')
+    ownerConsole.querySelectorAll('.owner-console-card-advanced[open]').forEach(menu => {
+      if (!menu.contains(event.target)) {
+        menu.open = false
+        ownerConsoleMenu = ''
+      }
+    })
+    if (!summary) return
+    event.preventDefault()
+    const menu = summary.parentElement
+    menu.open = !menu.open
+    ownerConsoleMenu = menu.open ? summary.dataset.ownerMenu : ''
+  })
+  ownerConsole?.addEventListener('keydown', event => {
+    const menu = event.target.closest('.owner-console-card-advanced[open]')
+    if (event.key !== 'Escape' || !menu) return
+    ownerConsoleMenu = ''
+    menu.open = false
+    menu.querySelector('summary').focus()
+  })
+
+  document.querySelector('[data-open-owner-console]')?.addEventListener('click', () => {
+    if (!getInternalCenterConsoleAccess(resolveAppCenterBinding(cloudStatus)).isOwner) return
+    isStartMenuOpen = false
+    window.location.hash = INTERNAL_CENTERS_ROUTE_HASH
   })
 
   document.querySelectorAll('[data-internal-open-center-id]').forEach((button) => {
@@ -23455,12 +23653,13 @@ function bindEvents() {
     button.addEventListener('click', (event) => {
       event.preventDefault()
       event.stopPropagation()
+      rememberOwnerConsoleOpener(button)
       openInternalResetPasswordConfirm(button.dataset.internalResetAdminCenterId)
     })
   })
 
   document.querySelector('[data-internal-management-refresh]')?.addEventListener('click', () => {
-    if (['createStatus','resetStatus','revokeStatus','restoreStatus','ownerHandoffStatus'].some(key => internalCenterAdminAccountsState[key] === 'submitting')) return
+    if (isOwnerConsoleAccountSubmitting()) return
     internalCenterAdminAccountsState = {...clearEphemeralLifecycleState(internalCenterAdminAccountsState),status:'loading'}
     render()
     void loadInternalCenterAdminAccounts(cloudStatus.user?.id || '', internalCentersListState.centers)
@@ -23470,6 +23669,7 @@ function bindEvents() {
     button.addEventListener('click', (event) => {
       event.preventDefault()
       event.stopPropagation()
+      rememberOwnerConsoleOpener(button)
       openInternalCreateAdminConfirm(button.dataset.internalCreateAdminCenterId)
     })
   })
@@ -23478,6 +23678,7 @@ function bindEvents() {
     button.addEventListener('click', (event) => {
       event.preventDefault()
       event.stopPropagation()
+      rememberOwnerConsoleOpener(button)
       openInternalRevokeAccessConfirm(button.dataset.internalRevokeAdminCenterId)
     })
   })
@@ -23486,6 +23687,7 @@ function bindEvents() {
     button.addEventListener('click', (event) => {
       event.preventDefault()
       event.stopPropagation()
+      rememberOwnerConsoleOpener(button)
       openInternalRestoreAccessConfirm(button.dataset.internalRestoreAdminCenterId)
     })
   })
@@ -23657,6 +23859,7 @@ function bindEvents() {
     button.addEventListener('click', (event) => {
       event.preventDefault()
       event.stopPropagation()
+      rememberOwnerConsoleOpener(button)
       openInternalCreateAdminConfirm(button.dataset.internalReplaceAdminCenterId, 'replace')
     })
   })
@@ -23676,6 +23879,7 @@ function bindEvents() {
     button.addEventListener('click', (event) => {
       event.preventDefault()
       event.stopPropagation()
+      rememberOwnerConsoleOpener(button)
       openInternalOwnerHandoffConfirm(button.dataset.internalOwnerHandoffStartCenterId)
     })
   })
@@ -23684,10 +23888,12 @@ function bindEvents() {
     button.addEventListener('click', (event) => {
       event.preventDefault()
       event.stopPropagation()
-      void handleInternalOwnerHandoffAction(
-        button.dataset.internalOwnerHandoffCenterId,
-        button.dataset.internalOwnerHandoffAction,
-      )
+      const centerId = button.dataset.internalOwnerHandoffCenterId
+      const mode = button.dataset.internalOwnerHandoffAction
+      const commandId = getInternalAccountRecord(centerId)?.ownerHandoff?.command_id
+      if (!commandId || !['finalize', 'cancel'].includes(mode)) return
+      ownerConsoleDialog = {kind: 'handoff', centerId, mode, commandId, parent: ownerConsoleDialog}
+      render()
     })
   })
 
@@ -23699,6 +23905,12 @@ function bindEvents() {
   document.querySelector('[data-internal-owner-handoff-form]')?.addEventListener('submit', (event) => {
     event.preventDefault()
     void handleInternalOwnerHandoffPrepare(event.currentTarget)
+  })
+  document.querySelector('[data-internal-owner-handoff-form]')?.addEventListener('input', event => {
+    const target = internalCenterAdminAccountsState.ownerHandoffConfirm
+    if (target && ['displayName', 'targetEmail'].includes(event.target.name)) {
+      target[event.target.name] = event.target.value
+    }
   })
 
   document.querySelector('[data-internal-create-admin-email]')?.addEventListener('input', (event) => {
