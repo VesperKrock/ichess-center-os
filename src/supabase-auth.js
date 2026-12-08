@@ -181,7 +181,7 @@ function getAccessDeniedReason(memberships = []) {
 export async function resolveActiveCenterMembership(userId) {
   const memberships = await listCenterMemberships(userId)
   const activeMemberships = memberships.filter((membership) =>
-    String(membership?.status || '').trim().toLowerCase() === 'active',
+    String(membership?.status || '').trim().toLowerCase() === 'active' && membership.center_status === 'active',
   )
 
   if (activeMemberships.length === 0) {
@@ -267,7 +267,13 @@ export async function completeRequiredCredentialChange({ commandId, newPassword 
       new_password: String(newPassword || ''),
     },
   })
-  if (error) throw error
+  if (error) {
+    const details = error.context?.clone
+      ? await error.context.clone().json().catch(() => null)
+      : null
+    if (details?.code) throw new Error(details.code)
+    throw error
+  }
   if (!data?.ok) throw new Error(data?.code || 'credential_change_failed')
   return data
 }

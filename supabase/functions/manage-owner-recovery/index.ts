@@ -1,3 +1,4 @@
+import { authorizeOwnerControlActor } from '../_shared/owner-control-session.ts'
 import { createClient } from '@supabase/supabase-js'
 
 type JsonRecord = Record<string, unknown>
@@ -43,6 +44,7 @@ Deno.serve(async (req) => {
   })
   const { data: actorData, error: actorError } = await admin.auth.getUser(token)
   if (actorError || !actorData?.user?.id) return out(401, { ok: false, code: 'unauthorized' })
+  if (!await authorizeOwnerControlActor(admin, token, actorData.user.id, false)) return out(403, { ok: false, code: 'owner_control_session_required' })
   const actorId = actorData.user.id
   const mode = val(body, 'mode')
 
@@ -61,7 +63,7 @@ Deno.serve(async (req) => {
     const intentHash = await sha256(JSON.stringify([
       'owner_recovery', centerId, emailHash, evidenceDigest, governanceVersion, expiresAt,
     ]))
-    const { data, error } = await admin.rpc('arg2_prepare_owner_recovery', {
+    const { data, error } = await admin.rpc('owner_control_arg2_prepare_owner_recovery', {
       p_center_id: centerId,
       p_request_id: requestId,
       p_intent_hash: intentHash,
@@ -88,7 +90,7 @@ Deno.serve(async (req) => {
   const commandId = val(body, 'command_id')
   if (!commandId) return out(400, { ok: false, code: 'invalid_request' })
   if (mode === 'inspect') {
-    const { data: context, error } = await admin.rpc('arg2_get_command_execution_context', {
+    const { data: context, error } = await admin.rpc('owner_control_arg2_get_command_execution_context', {
       p_command_id: commandId, p_actor_user_id: actorId,
     })
     if (error || !context?.ok || context.action !== 'owner_recovery') {
@@ -113,7 +115,7 @@ Deno.serve(async (req) => {
     if (!Number.isInteger(authorityVersion) || !/^[0-9a-f]{64}$/.test(expectedScopeDigest)) {
       return out(400, { ok: false, code: 'scope_confirmation_required' })
     }
-    const { data: context, error: contextError } = await admin.rpc('arg2_get_command_execution_context', {
+    const { data: context, error: contextError } = await admin.rpc('owner_control_arg2_get_command_execution_context', {
       p_command_id: commandId, p_actor_user_id: actorId,
     })
     if (contextError || !context?.ok || context.action !== 'owner_recovery' ||
@@ -141,7 +143,7 @@ Deno.serve(async (req) => {
     if (!validEmail(email) || !/^[0-9a-f]{64}$/.test(expectedScopeDigest)) {
       return out(400, { ok: false, code: 'scope_confirmation_required' })
     }
-    const { data: context, error: contextError } = await admin.rpc('arg2_get_command_execution_context', {
+    const { data: context, error: contextError } = await admin.rpc('owner_control_arg2_get_command_execution_context', {
       p_command_id: commandId, p_actor_user_id: actorId,
     })
     if (contextError || !context?.ok || context.action !== 'owner_recovery' ||
@@ -236,7 +238,7 @@ Deno.serve(async (req) => {
     if (!/^[0-9a-f]{64}$/.test(expectedScopeDigest)) {
       return out(400, { ok: false, code: 'scope_confirmation_required' })
     }
-    const { data: context, error: contextError } = await admin.rpc('arg2_get_command_execution_context', {
+    const { data: context, error: contextError } = await admin.rpc('owner_control_arg2_get_command_execution_context', {
       p_command_id: commandId, p_actor_user_id: actorId,
     })
     if (contextError || !context?.ok || context.action !== 'owner_recovery' ||
@@ -304,7 +306,7 @@ Deno.serve(async (req) => {
   }
 
   if (mode === 'cancel') {
-    const { data: context, error: contextError } = await admin.rpc('arg2_get_command_execution_context', {
+    const { data: context, error: contextError } = await admin.rpc('owner_control_arg2_get_command_execution_context', {
       p_command_id: commandId, p_actor_user_id: actorId,
     })
     if (contextError || !context?.ok || context.action !== 'owner_recovery' || context.stage === 'authority_swapped') {

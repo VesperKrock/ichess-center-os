@@ -101,6 +101,11 @@ export function clearEphemeralLifecycleState(state = {}) {
 
 export function getAccountLifecycleErrorMessage(error, fallback = 'Không hoàn tất được thay đổi tài khoản.') {
   const raw = String(error?.context?.body?.code || error?.code || error?.message || error || '').toLowerCase()
+  if (raw.includes('duplicate_request_secret_not_replayable')) return 'Yêu cầu đã được xử lý. Mật khẩu không thể xem lại; hãy đóng hộp này và tạo một yêu cầu mới.'
+  if (raw.includes('initial_credential_fresh_login_required')) return 'Mật khẩu tạm đã thay đổi. Vui lòng đăng xuất và đăng nhập bằng mật khẩu tạm mới nhất.'
+  if (raw.includes('initial_credential_in_progress') || raw.includes('initial_credential_status_unknown')) return 'Thao tác đang được đối soát. Vui lòng tải lại trạng thái; hệ thống sẽ không tự đổi mật khẩu thêm lần nữa.'
+  if (raw.includes('initial_credential_not_eligible') || raw.includes('initial_credential_not_available') || raw.includes('target_mismatch')) return 'Tài khoản không còn đủ điều kiện cấp lại mật khẩu tạm. Vui lòng tải lại trạng thái.'
+  if (raw.includes('use_initial_credential_reissue') || raw.includes('initial_provision_already_open')) return 'Tài khoản đã có yêu cầu tạo đang mở. Vui lòng tải lại và dùng nút Tạo mật khẩu tạm mới.'
   if (raw.includes('idempotency_intent_conflict')) return 'Yêu cầu này đã được dùng cho một thay đổi khác. Vui lòng tải lại và thử lại.'
   if (raw.includes('version_stale') || raw.includes('stale')) return 'Quyền tài khoản vừa thay đổi. Vui lòng tải lại trước khi tiếp tục.'
   if (raw.includes('owner_required')) return 'Chỉ Owner hiện tại của cơ sở mới được thực hiện thao tác này.'
@@ -109,4 +114,13 @@ export function getAccountLifecycleErrorMessage(error, fallback = 'Không hoàn 
   if (raw.includes('governance_not_ready') || raw.includes('not_found')) return 'Quản lý vòng đời tài khoản chưa sẵn sàng cho cơ sở này.'
   if (/arg2_|pgrst|sqlstate|rpc|service[_ -]?role|schema|postgres|supabase|edge[ _-]?function|functions?/.test(raw)) return fallback
   return String(error?.message || fallback)
+}
+
+export function canReissueInitialCredential(account) {
+  return Boolean(account?.canReissueInitialCredential === true &&
+    account.status === 'pending_credential' && account.credentialState === 'temporary' &&
+    account.commandAction === 'provision_admin' && account.commandState === 'prepared' &&
+    account.commandStage === 'awaiting_credential' && account.commandId && account.membershipId &&
+    [account.governanceVersion, account.membershipVersion, account.credentialVersion]
+      .every((value) => Number.isSafeInteger(value) && value > 0))
 }

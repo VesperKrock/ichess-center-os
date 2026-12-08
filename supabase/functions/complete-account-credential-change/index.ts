@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { runInitialCredential, verifiedSessionId } from '../_shared/initial-credential.ts'
 
 type JsonRecord = Record<string, unknown>
 const headers = {
@@ -6,6 +7,7 @@ const headers = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Content-Type': 'application/json',
+  'Cache-Control': 'no-store',
 }
 const response = (status: number, body: JsonRecord) => new Response(JSON.stringify(body), { status, headers })
 const tokenOf = (req: Request) => req.headers.get('Authorization')?.match(/^Bearer\s+(.+)$/i)?.[1] || ''
@@ -45,7 +47,7 @@ Deno.serve(async (req) => {
   if (userError || !userData?.user?.id) return response(401, { ok: false, code: 'unauthorized' })
   const targetUserId = userData.user.id
 
-  const { data: validation, error: validationError } = await admin.rpc('arg2_validate_credential_change', {
+  const { data: validation, error: validationError } = await admin.rpc('owner_control_arg2_validate_credential_change', {
     p_command_id: commandId,
     p_target_user_id: targetUserId,
   })
@@ -61,6 +63,11 @@ Deno.serve(async (req) => {
       requires_fresh_login: true,
       replayed: true,
     })
+  }
+  if (validation.action === 'provision_admin') {
+    const result = await runInitialCredential(admin, targetUserId, 'complete', body,
+      verifiedSessionId(token, targetUserId))
+    return response(result.status, result.body)
   }
   let authAlreadyCommitted = false
   let currentTargetMetadata: Record<string, unknown> = {}

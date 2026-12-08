@@ -1,3 +1,4 @@
+import { authorizeOwnerControlActor } from '../_shared/owner-control-session.ts'
 import { createClient } from '@supabase/supabase-js'
 
 type JsonRecord = Record<string, unknown>
@@ -46,11 +47,12 @@ Deno.serve(async (req) => {
   })
   const { data: actorData, error: actorError } = await admin.auth.getUser(tokenOf(req))
   if (actorError || !actorData?.user?.id) return response(401, { ok: false, code: 'unauthorized' })
+  if (!await authorizeOwnerControlActor(admin, tokenOf(req), actorData.user.id, true)) return response(403, { ok: false, code: 'owner_control_session_required' })
   const actorId = actorData.user.id
   const intentHash = await sha256(JSON.stringify([
     'revoke_admin', centerId, membershipId, governanceVersion, membershipVersion,
   ]))
-  const { data: prepared, error: prepareError } = await admin.rpc('arg2_prepare_lifecycle_command', {
+  const { data: prepared, error: prepareError } = await admin.rpc('owner_control_arg2_prepare_lifecycle_command', {
     p_center_id: centerId,
     p_request_id: requestId,
     p_action: 'revoke_admin',

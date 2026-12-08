@@ -1,4 +1,6 @@
+import { authorizeOwnerControlActor } from '../_shared/owner-control-session.ts'
 import { createClient } from '@supabase/supabase-js'
+import { runInitialCredential } from '../_shared/initial-credential.ts'
 
 type JsonRecord = Record<string, unknown>
 
@@ -7,6 +9,7 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Content-Type': 'application/json',
+  'Cache-Control': 'no-store',
 }
 const json = (status: number, body: JsonRecord) => new Response(JSON.stringify(body), { status, headers: corsHeaders })
 const fail = (status: number, code: string) => json(status, { ok: false, code })
@@ -51,6 +54,10 @@ Deno.serve(async (req) => {
   const email = normalizeEmail(text(body, 'target_email'))
   const displayName = text(body, 'display_name')
   const requestedMode = text(body, 'mode')
+  const reissueInitial = requestedMode === 'reissue_initial_credential'
+  if (!['', 'provision', 'replace', 'repair_session_invalidation', 'reissue_initial_credential'].includes(requestedMode)) {
+    return fail(400, 'invalid_request')
+  }
   const repairSessionInvalidation = requestedMode === 'repair_session_invalidation'
   const repairCommandId = text(body, 'command_id')
   const mode = requestedMode === 'replace' ? 'replace_admin' : 'provision_admin'
@@ -59,8 +66,8 @@ Deno.serve(async (req) => {
   const predecessorMembershipVersion = body.expected_membership_version == null
     ? null
     : Number(body.expected_membership_version)
-  if (repairSessionInvalidation ? !repairCommandId :
-      (!centerId || requestId.length < 8 || !validEmail(email) || !Number.isInteger(governanceVersion))) {
+  if (!reissueInitial && (repairSessionInvalidation ? !repairCommandId :
+      (!centerId || requestId.length < 8 || !validEmail(email) || !Number.isInteger(governanceVersion)))) {
     return fail(400, 'invalid_request')
   }
   if (!repairSessionInvalidation && mode === 'replace_admin' &&
@@ -77,9 +84,15 @@ Deno.serve(async (req) => {
   const { data: actorData, error: actorError } = await admin.auth.getUser(token)
   const actor = actorData?.user
   if (actorError || !actor?.id) return fail(401, 'unauthorized')
+  if (!await authorizeOwnerControlActor(admin, token, actor.id, true)) return fail(403, 'owner_control_session_required')
+
+  if (reissueInitial) {
+    const result = await runInitialCredential(admin, actor.id, 'reissue', body)
+    return json(result.status, result.body)
+  }
 
   if (repairSessionInvalidation) {
-    const { data: context, error: contextError } = await admin.rpc('arg2_get_command_execution_context', {
+    const { data: context, error: contextError } = await admin.rpc('owner_control_arg2_get_command_execution_context', {
       p_command_id: repairCommandId,
       p_actor_user_id: actor.id,
     })
@@ -136,7 +149,7 @@ Deno.serve(async (req) => {
     mode, centerId, emailHash, displayName, governanceVersion,
     predecessorMembershipId, predecessorMembershipVersion,
   ]))
-  const { data: prepared, error: prepareError } = await admin.rpc('arg2_prepare_lifecycle_command', {
+  const { data: prepared, error: prepareError } = await admin.rpc('owner_control_arg2_prepare_lifecycle_command', {
     p_center_id: centerId,
     p_request_id: requestId,
     p_action: mode,
@@ -152,11 +165,14 @@ Deno.serve(async (req) => {
   })
   if (prepareError) return fail(409, prepareError.message || 'prepare_failed')
   if (prepared?.replayed) {
+    // The old repair path must never rotate an initial Admin or create a second
+    // identity. Reload discovers its existing command for the guarded lane.
+    if (mode === 'provision_admin') return fail(409, 'use_initial_credential_reissue')
     if (!['prepared', 'repair_required'].includes(String(prepared.state)) || body.repair !== true) {
       return fail(409, prepared.state === 'repair_required' ? 'repair_required' : 'duplicate_request_secret_not_replayable')
     }
     if (prepared.stage === 'authority_swapped' && mode === 'replace_admin') {
-      const { data: context, error: contextError } = await admin.rpc('arg2_get_command_execution_context', {
+      const { data: context, error: contextError } = await admin.rpc('owner_control_arg2_get_command_execution_context', {
         p_command_id: prepared.command_id, p_actor_user_id: actor.id,
       })
       const predecessorUserId = typeof context?.predecessor_user_id === 'string'

@@ -1,4 +1,6 @@
+import { authorizeOwnerControlActor } from '../_shared/owner-control-session.ts'
 import { createClient } from '@supabase/supabase-js'
+import { reviewCenterManagement } from '../_shared/internal-centers-review.ts'
 
 type JsonRecord = Record<string, unknown>
 const headers = {
@@ -6,6 +8,7 @@ const headers = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Content-Type': 'application/json',
+  'Cache-Control': 'no-store',
 }
 const response = (status: number, body: JsonRecord) => new Response(JSON.stringify(body), { status, headers })
 const tokenOf = (req: Request) => req.headers.get('Authorization')?.match(/^Bearer\s+(.+)$/i)?.[1] || ''
@@ -30,6 +33,7 @@ Deno.serve(async (req) => {
   })
   const { data: actorData, error: actorError } = await admin.auth.getUser(tokenOf(req))
   if (actorError || !actorData?.user?.id) return response(401, { ok: false, code: 'unauthorized' })
+  if (!await authorizeOwnerControlActor(admin, tokenOf(req), actorData.user.id, true)) return response(403, { ok: false, code: 'owner_control_session_required' })
 
   const { data, error } = await admin.rpc('arg2_list_center_account_lifecycle', {
     p_center_ids: centerIds,
@@ -74,6 +78,24 @@ Deno.serve(async (req) => {
   }
 
   const centers = await Promise.all((Array.isArray(data?.centers) ? data.centers : []).map(async (row: JsonRecord) => {
+    // The preceding lifecycle RPC authorizes the actor for EVERY requested center.
+    // New optional reads never infer authority from client metadata or grant access.
+    if (body.include_management_review === true && row.capability === 'ready') {
+      try {
+        const centerId = String(row.center_id || '')
+        if (!centerIds.includes(centerId)) throw new Error('management_scope_mismatch')
+        const [g,m,c,e] = await Promise.all([
+          admin.from('center_access_governance').select('center_id,canonical_admin_membership_id,governance_version').eq('center_id',centerId).single(),
+          admin.from('center_members').select('id,center_id,status').eq('center_id',centerId).eq('role','center_admin'),
+          admin.from('account_governance_commands').select('center_id,action,state,target_membership_id,predecessor_membership_id,expected_governance_version').eq('center_id',centerId).in('state',['prepared','repair_required']),
+          admin.from('account_governance_events').select('center_id,event_type,created_at').eq('center_id',centerId).order('created_at',{ascending:false}).order('event_sequence',{ascending:false}).limit(20),
+        ])
+        if (g.error || m.error || c.error || e.error || Number(g.data?.governance_version) !== Number(row.governance_version)) throw new Error('management_read_unavailable')
+        row = {...row,management_review:reviewCenterManagement(centerId,g.data,m.data || [],c.data || [],e.data || [])}
+      } catch {
+        row = {...row,management_review:{status:'unavailable',reasons:[],history:[]}}
+      }
+    }
     const account = row.admin && typeof row.admin === 'object' ? row.admin as JsonRecord : { exists: false, state: 'none' }
     const userId = typeof account.user_id === 'string' ? account.user_id : ''
     if (!userId) return row

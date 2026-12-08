@@ -1,6 +1,8 @@
 import {
   createLifecycleRequestId,
+  clearEphemeralLifecycleState,
   getAccountLifecycleErrorMessage,
+  canReissueInitialCredential,
   isAccountGovernanceReady,
   normalizeAccountGovernanceCapability,
   validateReviewedAccountEmail,
@@ -782,6 +784,8 @@ import {
 } from './student-recurring-enrollment.js'
 import './student-theme.css'
 import './styles.css'
+import { ownerNeedsConsole, centerLifecycleLabel } from './owner-control.js'
+import { getInternalAdminPresentation, getManagementReasonLabel, getManagementEventLabel } from './internal-centers-v2.js'
 import {
   completeRequiredCredentialChange,
   getCurrentSupabaseUser,
@@ -9053,7 +9057,7 @@ function installTextEditingRenderProtection() {
 }
 
 function isInternalCenterConsoleRoute() {
-  return window.location.hash === INTERNAL_CENTERS_ROUTE_HASH
+  return ownerNeedsConsole(cloudStatus) || window.location.hash === INTERNAL_CENTERS_ROUTE_HASH
 }
 
 function getInternalCenterConsoleAccess(centerBinding) {
@@ -9129,7 +9133,7 @@ function renderInternalCenterConsoleSkeleton(centerBinding) {
           </div>
           <div>
             <dt>Vai trò</dt>
-            <dd>${escapeHtml(cloudStatus.role || '')}</dd>
+            <dd>${escapeHtml(cloudStatus.isSystemOwner ? 'Owner' : cloudStatus.role || '')}</dd>
           </div>
           <div>
             <dt>Cơ sở hiện tại</dt>
@@ -9140,9 +9144,9 @@ function renderInternalCenterConsoleSkeleton(centerBinding) {
             <dd>${escapeHtml(centerBinding.currentCenterId || '')}</dd>
           </div>
         </dl>
-        <button type="button" class="internal-console-return" data-internal-console-action="return-dashboard">
-          Quay lại OS cơ sở
-        </button>
+        ${centerBinding.status === 'bound' && cloudStatus.membershipStatus === 'loaded'
+          ? '<button type="button" class="internal-console-return" data-internal-console-action="return-dashboard">Quay lại OS cơ sở</button>'
+          : '<p class="internal-console-state">Chọn một cơ sở đang hoạt động để mở OS. Nếu chưa có cơ sở, Owner có thể tạo cơ sở tại đây.</p>'}
       </div>
     </section>
   `
@@ -9280,12 +9284,7 @@ async function loadInternalCentersList(userId) {
       throw new Error('Supabase chưa được cấu hình.')
     }
 
-    const { data, error } = await supabase
-      .from('centers')
-      .select(INTERNAL_CENTERS_SELECT_FIELDS)
-      .eq('environment', 'production')
-      .eq('status', 'active')
-      .order('name', { ascending: true })
+    const { data, error } = await supabase.rpc('owner_control_list_centers')
 
     if (runId !== internalCentersListRunId) {
       return
@@ -9469,6 +9468,7 @@ function ensureInternalCenterAdminAccountsLoading(userId, centers = internalCent
 
 async function loadInternalCenterAdminAccounts(userId, centers = internalCentersListState.centers) {
   const runId = ++internalCenterAdminAccountsRunId
+  const centerContext = cloudStatus.centerId
   const ownedCenterIds = new Set((Array.isArray(cloudStatus.memberships) ? cloudStatus.memberships : [])
     .filter((membership) =>
       normalizeOnlineRole(membership?.role) === ONLINE_ACCESS_ROLES.OWNER &&
@@ -9478,7 +9478,7 @@ async function loadInternalCenterAdminAccounts(userId, centers = internalCenters
     .filter(Boolean))
   const centerIds = (Array.isArray(centers) ? centers : [])
     .map((center) => center.id)
-    .filter((centerId) => centerId && ownedCenterIds.has(centerId))
+    .filter((centerId) => centerId && (cloudStatus.isSystemOwner === true || ownedCenterIds.has(centerId)))
   const centerKey = getInternalCenterAccountKey(centers)
 
   try {
@@ -9502,10 +9502,10 @@ async function loadInternalCenterAdminAccounts(userId, centers = internalCenters
     }
 
     const { data, error } = await supabase.functions.invoke('list-center-admin-accounts', {
-      body: { center_ids: centerIds },
+      body: { center_ids: centerIds, include_management_review: true },
     })
 
-    if (runId !== internalCenterAdminAccountsRunId) {
+    if (runId !== internalCenterAdminAccountsRunId || cloudStatus.user?.id !== userId || cloudStatus.centerId !== centerContext) {
       return
     }
 
@@ -9533,7 +9533,7 @@ async function loadInternalCenterAdminAccounts(userId, centers = internalCenters
       copiedCenterId: internalCenterAdminAccountsState.copiedCenterId,
     })
   } catch (error) {
-    if (runId !== internalCenterAdminAccountsRunId) {
+    if (runId !== internalCenterAdminAccountsRunId || cloudStatus.user?.id !== userId || cloudStatus.centerId !== centerContext) {
       return
     }
 
@@ -9567,6 +9567,7 @@ function normalizeInternalCenterAdminAccounts(rows = []) {
       owner_membership_id: row?.owner_membership_id,
       owner_membership_version: row?.owner_membership_version,
       owner_handoff: row?.owner_handoff,
+      management_review: row?.management_review,
     })
 
     return adminsByCenterId
@@ -9598,11 +9599,15 @@ function normalizeCenterAdminAccount(centerId, admin = {}) {
       ownerHandoff: admin?.owner_handoff && typeof admin.owner_handoff === 'object'
         ? admin.owner_handoff
         : null,
+      managementReview: admin?.management_review || null,
       exists,
       userId: String(admin?.user_id || ''),
       membershipId: String(admin?.membership_id || ''),
       membershipVersion: Number(admin?.membership_version) || null,
       credentialState: String(admin?.credential_state || ''),
+      credentialVersion: Number(admin?.credential_version) || null,
+      canReissueInitialCredential: admin?.can_reissue_initial_credential === true,
+      initialCredentialAttemptState: String(admin?.initial_credential_attempt_state || ''),
       commandId: String(admin?.command_id || ''),
       commandState: String(admin?.command_state || ''),
       commandStage: String(admin?.command_stage || ''),
@@ -9729,6 +9734,7 @@ function mergeInternalAccountSnapshots(endpointAdminsByCenterId = {}, localSnaps
 function getInternalAccountCreateTarget(centerId, mode = 'provision') {
   const center = getInternalCenterById(centerId)
   const adminAccount = internalCenterAdminAccountsState.adminsByCenterId[String(centerId || '').trim()] || null
+  if (getInternalAdminPresentation(adminAccount).blocked) return null
   const adminLoaded = internalCenterAdminAccountsState.status === 'loaded'
   const wantsReplacement = mode === 'replace'
   const canCreate = Boolean(
@@ -9989,9 +9995,13 @@ function getInternalCreateAdminErrorMessage(error) {
 function getInternalAccountResetTarget(centerId) {
   const center = getInternalCenterById(centerId)
   const adminAccount = internalCenterAdminAccountsState.adminsByCenterId[String(centerId || '').trim()] || null
+  if (getInternalAdminPresentation(adminAccount).blocked) return null
   const email = String(adminAccount?.email || '').trim()
 
-  if (!center || !adminAccount?.exists || !email) {
+  const reissueInitial = canReissueInitialCredential(adminAccount)
+  if (!center || !adminAccount?.exists || !email ||
+      !isAccountGovernanceReady(adminAccount?.capability, centerId) ||
+      (!reissueInitial && (!adminAccount.isActive || adminAccount.commandState === 'repair_required'))) {
     return null
   }
 
@@ -10003,6 +10013,9 @@ function getInternalAccountResetTarget(centerId) {
     membershipId: adminAccount.membershipId,
     membershipVersion: adminAccount.membershipVersion,
     governanceVersion: adminAccount.governanceVersion,
+    reissueInitial,
+    commandId: adminAccount.commandId,
+    credentialVersion: adminAccount.credentialVersion,
   }
 }
 
@@ -10048,15 +10061,23 @@ function closeInternalResetPasswordConfirm() {
 
 async function handleInternalResetAdminPassword() {
   const target = internalCenterAdminAccountsState.resetConfirm
-  if (!target?.centerId || !target?.email) {
+  if (!target?.centerId || !target?.email || internalCenterAdminAccountsState.resetStatus === 'submitting') {
     return
   }
+  const actorId = cloudStatus.user?.id
+  const centerContext = cloudStatus.centerId
+  const isCurrentRequest = () => cloudStatus.user?.id === actorId &&
+    cloudStatus.centerId === centerContext &&
+    internalCenterAdminAccountsState.resetConfirm?.requestId === target.requestId &&
+    isInternalCenterConsoleRoute()
 
   internalCenterAdminAccountsState = {
     ...internalCenterAdminAccountsState,
     resetStatus: 'submitting',
     resetCenterId: target.centerId,
     resetError: '',
+    handoff: null,
+    handoffCopyMessage: '',
   }
   render()
 
@@ -10067,7 +10088,8 @@ async function handleInternalResetAdminPassword() {
       throw new Error('Supabase Functions chưa sẵn sàng.')
     }
 
-    const { data, error } = await supabase.functions.invoke('reset-center-admin-password', {
+    const endpoint = target.reissueInitial ? 'provision-center-admin-account' : 'reset-center-admin-password'
+    const { data, error } = await supabase.functions.invoke(endpoint, {
       body: {
         center_id: target.centerId,
         target_user_id: target.userId,
@@ -10076,14 +10098,27 @@ async function handleInternalResetAdminPassword() {
         expected_membership_version: target.membershipVersion,
         idempotency_key: target.requestId,
         repair: true,
+        ...(target.reissueInitial ? {
+          mode: 'reissue_initial_credential',
+          command_id: target.commandId,
+          expected_credential_version: target.credentialVersion,
+        } : {}),
       },
     })
 
+    if (!isCurrentRequest()) return
+
     if (error) {
+      if (target.reissueInitial && error.context?.clone) {
+        const details = await error.context.clone().json().catch(() => null)
+        if (!isCurrentRequest()) return
+        if (details?.code) throw new Error(details.code)
+      }
       throw error
     }
 
-    if (!data?.ok || data.code !== 'center_admin_password_change_required' || !data.temporary_password) {
+    const expectedCode = target.reissueInitial ? 'center_admin_initial_credential_reissued' : 'center_admin_password_change_required'
+    if (!data?.ok || data.code !== expectedCode || !data.temporary_password) {
       throw new Error(data?.code || 'Không tạo được mật khẩu tạm mới.')
     }
 
@@ -10105,6 +10140,7 @@ async function handleInternalResetAdminPassword() {
     }
     render()
   } catch (error) {
+    if (!isCurrentRequest()) return
     internalCenterAdminAccountsState = {
       ...internalCenterAdminAccountsState,
       resetStatus: 'error',
@@ -10112,6 +10148,11 @@ async function handleInternalResetAdminPassword() {
       resetError: getInternalResetPasswordErrorMessage(error),
     }
     render()
+  } finally {
+    if (target.reissueInitial && cloudStatus.user?.id === actorId &&
+        cloudStatus.centerId === centerContext && isInternalCenterConsoleRoute()) {
+      void loadInternalCenterAdminAccounts(actorId, internalCentersListState.centers)
+    }
   }
 }
 
@@ -10144,7 +10185,7 @@ function getInternalResetPasswordErrorMessage(error) {
 
 function isInternalAccountLiveAllowedCenter(centerId) {
   const account = getInternalAccountRecord(centerId)
-  return isAccountGovernanceReady(account?.capability, centerId)
+  return isAccountGovernanceReady(account?.capability, centerId) && !getInternalAdminPresentation(account).blocked
 }
 
 function canLiveRevokeInternalAccount(target) {
@@ -10175,6 +10216,7 @@ function getInternalAccountRecord(centerId) {
 function getInternalAccountRevokeTarget(centerId) {
   const center = getInternalCenterById(centerId)
   const adminAccount = getInternalAccountRecord(centerId)
+  if (getInternalAdminPresentation(adminAccount).blocked) return null
   const email = String(adminAccount?.email || '').trim()
 
   if (!center || !adminAccount?.exists || !email) {
@@ -10195,6 +10237,7 @@ function getInternalAccountRevokeTarget(centerId) {
 function getInternalAccountRestoreTarget(centerId) {
   const center = getInternalCenterById(centerId)
   const adminAccount = getInternalAccountRecord(centerId)
+  if (getInternalAdminPresentation(adminAccount).blocked) return null
   const email = String(adminAccount?.email || '').trim()
 
   if (
@@ -10715,6 +10758,38 @@ function resetCloudRuntimeStateForOwnerCenterSwitch() {
   installationHandoffState = purgeInstallationHandoffState()
 }
 
+async function handleOwnerCenterLifecycle(button) {
+  const center = getInternalCenterById(button.dataset.centerId)
+  if (!center || button.disabled) return
+  const action = button.dataset.ownerCenterAction
+  if (getCenterWritesInFlight().length) {
+    window.alert('Vui lòng chờ lưu dữ liệu hoàn tất trước khi thay đổi cơ sở.')
+    return
+  }
+  const name = action === 'rename' ? window.prompt('Tên cơ sở mới:', center.name) : null
+  if (action === 'rename' && !name?.trim()) return
+  const message = action === 'delete'
+    ? 'Xóa cơ sở sẽ khóa truy cập nghiệp vụ, giữ toàn bộ dữ liệu và lịch sử để có thể khôi phục. Đây không phải xóa vĩnh viễn.'
+    : action === 'archive' ? 'Lưu trữ sẽ khóa truy cập nghiệp vụ và giữ nguyên dữ liệu.'
+      : action === 'restore' ? 'Khôi phục sẽ mở lại cơ sở cùng dữ liệu và quyền quản trị hiện có.' : 'Xác nhận đổi tên cơ sở.'
+  const confirmation = window.prompt(`${message}\nNhập mã cơ sở để xác nhận: ${center.id}`)
+  if (confirmation !== center.id) return
+  button.disabled = true
+  try {
+    const {error} = await getSupabaseClient().rpc('owner_control_mutate_center', {
+      p_center_id: center.id, p_action: action, p_confirmation: confirmation,
+      p_expected_updated_at: center.updatedAt, p_name: name,
+    })
+    if (error) throw error
+    internalCenterAdminAccountsState = createInternalCenterAdminAccountsState()
+    await syncCloudUser(cloudStatus.user, {force: true, reason: 'owner-center-lifecycle'})
+    window.location.hash = INTERNAL_CENTERS_ROUTE_HASH
+    await loadInternalCentersList(cloudStatus.user?.id || '')
+  } catch (error) {
+    window.alert(getCloudErrorMessage(error, 'Không thể thay đổi cơ sở. Hãy tải lại trạng thái và thử lại.'))
+  } finally { button.disabled = false; render() }
+}
+
 async function handleInternalOpenCenter(centerId) {
   const normalizedCenterId = String(centerId || '').trim()
   const center = getInternalCenterById(normalizedCenterId)
@@ -10815,6 +10890,7 @@ function normalizeInternalCenters(rows = []) {
     status: String(row?.status || ''),
     createdAt: String(row?.created_at || ''),
     updatedAt: String(row?.updated_at || ''),
+    deletedAt: row?.deleted_at || null,
   }))
 }
 
@@ -10842,10 +10918,11 @@ function renderInternalCenterAccountManagement() {
       <div class="internal-account-management-header">
         <div>
           <h2 id="internal-account-management-title">Quản lý tài khoản cơ sở</h2>
-          <p>Owner có thể tạo hoặc đổi mật khẩu tạm cho Admin cơ sở. Mật khẩu tạm chỉ hiển thị một lần để bàn giao an toàn.</p>
+          <p>Thiết lập người phụ trách, cấp lại kích hoạt hoặc bàn giao quyền. Thông tin kích hoạt chỉ trao một lần qua kênh riêng; người nhận tự đặt mật khẩu mới.</p>
         </div>
         <span>Dành cho Owner</span>
       </div>
+      <div class="internal-account-actions"><button type="button" class="internal-account-reset" data-internal-management-refresh ${['createStatus','resetStatus','revokeStatus','restoreStatus','ownerHandoffStatus'].some(key => internalCenterAdminAccountsState[key] === 'submitting') ? 'disabled' : ''}>Tải lại trạng thái</button></div>
       ${renderInternalCenterAccountStatusNote()}
       ${internalCentersListState.centers.length
         ? `<div class="internal-account-card-list">
@@ -10875,7 +10952,29 @@ function renderInternalCenterAccountStatusNote() {
     `
   }
 
-  return '<p class="internal-console-state is-muted">Tạo admin chỉ bật cho cơ sở đang hoạt động chưa có admin. Tạo mật khẩu tạm và thu hồi quyền chỉ bật khi cơ sở đã có admin.</p>'
+  return '<p class="internal-console-state is-muted">Mỗi cơ sở tối đa một Admin đang hoạt động. Dữ liệu thuộc cơ sở và không mất khi thay người phụ trách.</p>'
+}
+
+function renderInternalManagementDetails(center, account, presentation) {
+  const review = account?.managementReview
+  return `
+    ${presentation.blocked ? `<details class="internal-account-reset-panel"><summary>Hướng xử lý cần Owner quyết định</summary>
+      <p>Chọn người phụ trách để trao đổi với hỗ trợ. Lựa chọn dưới đây chưa thay đổi tài khoản hoặc quyền.</p>
+      <label><input type="radio" name="ch2-choice-${escapeAttribute(center.id)}" value="keep-canonical"> Giữ Admin chính thức hiện tại</label>
+      <label><input type="radio" name="ch2-choice-${escapeAttribute(center.id)}" value="choose-pending"> Chọn người mới đang chờ kích hoạt</label>
+      <p>Hỗ trợ cần đối soát Admin chính thức và yêu cầu đang mở trước. Không đổi mật khẩu, tự kích hoạt hoặc tạo tài khoản trùng để vượt xung đột.</p>
+      <ul>${(review?.reasons || []).map(reason => `<li>${escapeHtml(getManagementReasonLabel(reason))}</li>`).join('')}</ul>
+    </details>` : ''}
+    <details class="internal-account-reset-panel"><summary>Lịch sử quản trị</summary>
+      ${review?.status === 'unavailable' || !review ? '<p>Chưa tải được lịch sử. Vui lòng tải lại trạng thái.</p>' : review.history?.length
+        ? `<ol>${review.history.map(event => `<li>${escapeHtml(formatInternalCenterTimestamp(event.created_at))} — ${escapeHtml(getManagementEventLabel(event.event_type))}</li>`).join('')}</ol><p>Hiển thị tối đa 20 sự kiện gần nhất; lịch sử gốc vẫn được bảo toàn.</p>`
+        : '<p>Chưa có sự kiện quản trị được ghi nhận.</p>'}
+    </details>
+    <details class="internal-account-reset-panel"><summary>Thông tin hỗ trợ</summary>
+      <p>Mã cơ sở: ${escapeHtml(center.id)} · Phiên bản quản trị: ${escapeHtml(account?.governanceVersion || '-')}</p>
+      <p>Chỉ cung cấp thông tin trạng thái; không gửi mật khẩu hoặc mã đăng nhập cho hỗ trợ.</p>
+    </details>
+  `
 }
 
 function renderInternalCenterAccountCard(center) {
@@ -10890,16 +10989,20 @@ function renderInternalCenterAccountCard(center) {
   const adminLabel = getInternalCenterAdminLabel(adminAccount)
   const accountStatus = getInternalCenterAccountStatus(adminAccount)
   const copied = internalCenterAdminAccountsState.copiedCenterId === center.id
-  const governanceReady = isAccountGovernanceReady(adminAccount?.capability, center.id)
+  const presentation = getInternalAdminPresentation(adminAccount)
+  const governanceReady = isAccountGovernanceReady(adminAccount?.capability, center.id) && !presentation.blocked
   const needsRepair = adminAccount?.commandState === 'repair_required'
   const replacementRepairReady = Boolean(
-    governanceReady &&
+    isAccountGovernanceReady(adminAccount?.capability, center.id) &&
+    adminAccount?.managementReview && adminAccount.managementReview.status !== 'unavailable' &&
+    adminAccount.managementReview.reasons.every(reason => ['repair_required', 'stale_command'].includes(reason)) &&
     needsRepair &&
     adminAccount?.commandAction === 'replace_admin' &&
     adminAccount?.commandStage === 'authority_swapped' &&
     adminAccount?.commandId,
   )
-  const resetEnabled = Boolean(governanceReady && !needsRepair && adminAccount?.isActive && adminEmail && !isRevokedAdmin)
+  const resetEnabled = Boolean(governanceReady && !needsRepair &&
+    (adminAccount?.isActive || canReissueInitialCredential(adminAccount)) && adminEmail && !isRevokedAdmin)
   const isResetting = internalCenterAdminAccountsState.resetStatus === 'submitting' &&
     internalCenterAdminAccountsState.resetCenterId === center.id
   const createEnabled = Boolean(
@@ -10916,7 +11019,7 @@ function renderInternalCenterAccountCard(center) {
     ? 'Đang tạo admin...'
     : hasAdmin
       ? 'Đã có admin'
-      : createEnabled ? 'Tạo admin' : 'Chưa sẵn sàng'
+      : createEnabled ? 'Thiết lập Admin' : 'Chưa sẵn sàng'
   const revokeEnabled = Boolean(governanceReady && !needsRepair && adminAccount?.isActive && adminEmail && !isRevokedAdmin)
   const restoreEnabled = Boolean(isRevokedAdmin && adminEmail && canLiveRestoreInternalAccount({
     centerId: center.id,
@@ -10924,7 +11027,7 @@ function renderInternalCenterAccountCard(center) {
   }))
   const revokeButtonLabel = restoreEnabled
     ? 'Đã thu hồi quyền'
-    : revokeEnabled ? 'Thu hồi quyền' : 'Không có admin'
+    : 'Thu hồi quyền'
 
   return `
     <article class="internal-account-card ${isFocusedAccount ? 'is-focused-account' : ''}" ${isFocusedAccount ? 'data-internal-account-focused tabindex="-1"' : ''}>
@@ -10932,32 +11035,9 @@ function renderInternalCenterAccountCard(center) {
         <h3>${escapeHtml(center.name || center.id)}</h3>
         <span class="${hasAdmin ? 'is-ready' : 'is-pending'}">${escapeHtml(accountStatus)}</span>
       </div>
-      <dl class="internal-account-meta">
-        <div>
-          <dt>Mã cơ sở</dt>
-          <dd><code>${escapeHtml(center.id)}</code></dd>
-        </div>
-        <div>
-          <dt>Slug</dt>
-          <dd>${escapeHtml(center.slug || '-')}</dd>
-        </div>
-        <div>
-          <dt>Môi trường</dt>
-          <dd>${escapeHtml(center.environment || '-')}</dd>
-        </div>
-        <div>
-          <dt>Trạng thái</dt>
-          <dd>${escapeHtml(center.status || '-')}</dd>
-        </div>
-        <div>
-          <dt>Admin cơ sở</dt>
-          <dd class="internal-account-email">${escapeHtml(adminLabel)}</dd>
-        </div>
-        <div>
-          <dt>Trạng thái tài khoản</dt>
-          <dd>${escapeHtml(accountStatus)}</dd>
-        </div>
-      </dl>
+      <p class="internal-account-copy-message" role="status">${escapeHtml(presentation.note)}</p>
+      <dl class="internal-account-meta"><div><dt>Admin cơ sở</dt><dd class="internal-account-email">${escapeHtml(adminLabel)}</dd></div></dl>
+      ${renderInternalManagementDetails(center, adminAccount, presentation)}
       <div class="internal-account-actions" aria-label="Hành động tài khoản cơ sở">
         <button
           type="button"
@@ -10973,7 +11053,7 @@ function renderInternalCenterAccountCard(center) {
           data-internal-reset-admin-center-id="${escapeAttribute(center.id)}"
           ${resetEnabled && !isResetting ? '' : 'disabled'}
         >
-          ${isResetting ? 'Đang tạo mật khẩu tạm...' : 'Tạo mật khẩu tạm mới'}
+          ${isResetting ? 'Đang xử lý...' : canReissueInitialCredential(adminAccount) ? 'Cấp lại kích hoạt' : 'Đặt lại mật khẩu'}
         </button>
         ${replacementRepairReady ? `
           <button
@@ -11430,40 +11510,9 @@ function getInternalCenterAdminLabel(adminAccount) {
 }
 
 function getInternalCenterAccountStatus(adminAccount) {
-  if (internalCenterAdminAccountsState.status === 'loading' || internalCenterAdminAccountsState.status === 'idle') {
-    return 'Đang tải dữ liệu tài khoản'
-  }
-
-  if (internalCenterAdminAccountsState.status === 'error') {
-    return 'Không tải được dữ liệu tài khoản'
-  }
-  if (adminAccount?.capability?.status === 'unavailable') return 'Chưa khả dụng'
-  if (adminAccount?.capability?.status === 'failed') return 'Chưa tải được'
-
-  if (adminAccount?.commandState === 'repair_required') {
-    return 'Cần đối soát an toàn'
-  }
-
-  if (['pending_credential', 'reset_required', 'restore_pending'].includes(adminAccount?.state || adminAccount?.status)) {
-    return 'Chờ đổi mật khẩu'
-  }
-  if ((adminAccount?.state || adminAccount?.status) === 'revoke_pending') {
-    return 'Đang thu hồi quyền'
-  }
-
-  if (adminAccount?.isRevoked || adminAccount?.state === 'revoked' || adminAccount?.status === 'revoked') {
-    return 'Đã thu hồi quyền'
-  }
-
-  if (adminAccount?.state === 'multiple_active_admins') {
-    return 'Cần kiểm tra nhiều admin'
-  }
-
-  if (adminAccount?.exists) {
-    return 'Đã có admin'
-  }
-
-  return 'Cần tạo tài khoản'
+  if (['idle','loading'].includes(internalCenterAdminAccountsState.status)) return 'Đang tải trạng thái'
+  if (internalCenterAdminAccountsState.status === 'error') return 'Chưa tải được trạng thái'
+  return getInternalAdminPresentation(adminAccount).label
 }
 
 function getInternalCenterAccountUnknownLabel() {
@@ -11489,14 +11538,14 @@ function renderInternalCentersList() {
   }
 
   if (!internalCentersListState.centers.length) {
-    return '<p class="internal-console-state">Chưa có cơ sở production active.</p>'
+    return '<p class="internal-console-state">Chưa có cơ sở. Owner có thể tạo cơ sở đầu tiên bằng biểu mẫu phía trên.</p>'
   }
 
   return `
-    <div class="internal-centers-list" aria-label="Danh sách cơ sở readonly">
+    <div class="internal-centers-list" aria-label="Danh sách cơ sở">
       <div class="internal-centers-filter-note">
         <span>Môi trường: production</span>
-        <span>Trạng thái: active</span>
+        <span>Đang hoạt động · Lưu trữ · Đã xóa</span>
       </div>
       ${internalCenterSwitchState.error ? `
         <p class="internal-console-state is-error" role="alert">
@@ -11542,7 +11591,7 @@ function renderInternalCenterRow(center) {
       <td><code>${escapeHtml(center.id)}</code></td>
       <td>${escapeHtml(center.slug || '-')}</td>
       <td>${escapeHtml(center.environment || '-')}</td>
-      <td>${escapeHtml(center.status || '-')}</td>
+      <td>${escapeHtml(centerLifecycleLabel(center))}</td>
       <td>${escapeHtml(formatInternalCenterTimestamp(center.updatedAt))}</td>
       <td>${escapeHtml(formatInternalCenterTimestamp(center.createdAt))}</td>
       <td>
@@ -11554,6 +11603,9 @@ function renderInternalCenterRow(center) {
         >
           ${escapeHtml(buttonLabel)}
         </button>
+        ${!center.deletedAt ? `<button type="button" data-owner-center-action="rename" data-center-id="${escapeAttribute(center.id)}">Sửa tên</button>` : ''}
+        ${center.status === 'active' && !center.deletedAt ? `<button type="button" data-owner-center-action="archive" data-center-id="${escapeAttribute(center.id)}">Lưu trữ</button>` : `<button type="button" data-owner-center-action="restore" data-center-id="${escapeAttribute(center.id)}">Khôi phục</button>`}
+        ${!center.deletedAt ? `<button type="button" data-owner-center-action="delete" data-center-id="${escapeAttribute(center.id)}">Xóa cơ sở</button>` : ''}
       </td>
     </tr>
   `
@@ -12189,7 +12241,8 @@ function renderInternalOwnerHandoffConfirm() {
   return `
     <form class="internal-account-reset-panel" data-internal-owner-handoff-form>
       <div>
-        <h3>Bàn giao Owner — ${escapeHtml(confirm.centerName)}</h3>
+        <h3>Bàn giao Owner toàn hệ thống</h3>
+        <p>Người nhận sẽ sở hữu toàn bộ hệ thống và tất cả cơ sở, bao gồm cơ sở đã lưu trữ hoặc đã xóa có thể khôi phục. Đây không phải thay Admin của riêng ${escapeHtml(confirm.centerName)}.</p>
         <p>Owner hiện tại vẫn giữ quyền cho tới khi người nhận đổi mật khẩu và bạn xác nhận bước cuối.</p>
         <label>
           <span>Họ tên người nhận</span>
@@ -13400,6 +13453,7 @@ async function handleInternalOwnerHandoffPrepare(form) {
 async function handleInternalOwnerHandoffAction(centerId, mode) {
   const commandId = getInternalAccountRecord(centerId)?.ownerHandoff?.command_id
   if (!commandId || !['finalize', 'cancel'].includes(mode)) return
+  if (mode === 'finalize' && !window.confirm('Xác nhận bàn giao Owner TOÀN HỆ THỐNG, gồm tất cả cơ sở đang hoạt động, lưu trữ và đã xóa có thể khôi phục? Quyền Owner của bạn sẽ bị thu hồi.')) return
   try {
     const supabase = getSupabaseClient()
     const { data, error } = await supabase.functions.invoke('manage-owner-handoff', {
@@ -16417,20 +16471,20 @@ async function syncCloudUser(user, { force = false, reason = '' } = {}) {
 
       cloudStatus = {
         ...cloudStatus,
-        role: null,
-        centerId: resolvedMembership.centerId,
+        role: cloudStatus.isSystemOwner ? ONLINE_ACCESS_ROLES.OWNER : null,
+        centerId: cloudStatus.isSystemOwner ? '' : resolvedMembership.centerId,
         centerName: resolvedMembership.centerName,
         membership: null,
         memberships: resolvedMembership.memberships || [],
         deniedMemberships:
           resolvedMembership.deniedMemberships || resolvedMembership.memberships || [],
-        accessDeniedReason: resolvedMembership.accessDeniedReason || 'unknown',
+        accessDeniedReason: cloudStatus.isSystemOwner ? '' : resolvedMembership.accessDeniedReason || 'unknown',
         credentialChangeRequired: Boolean(resolvedMembership.credentialChangeRequired),
         credentialGate: resolvedMembership.credentialGate || null,
         credentialChangeStatus: 'idle',
         credentialChangeMessage: '',
-        membershipStatus: 'denied',
-        message: resolvedMembership.message,
+        membershipStatus: cloudStatus.isSystemOwner ? 'missing' : 'denied',
+        message: cloudStatus.isSystemOwner ? 'Chọn hoặc tạo cơ sở để bắt đầu.' : resolvedMembership.message,
         attachments: [],
         attachmentsStatus: 'idle',
         attachmentsError: '',
@@ -23298,6 +23352,7 @@ function bindEvents() {
   document
     .querySelector('[data-internal-console-action="return-dashboard"]')
     ?.addEventListener('click', () => {
+      if (ownerNeedsConsole(cloudStatus)) return
       installationHandoffState = purgeInstallationHandoffState()
       if (window.location.hash === INTERNAL_CENTERS_ROUTE_HASH) {
         window.location.hash = ''
@@ -23337,6 +23392,10 @@ function bindEvents() {
   document.querySelector('[data-internal-add-center-form]')?.addEventListener('submit', (event) => {
     event.preventDefault()
     void handleInternalAddCenterSubmit()
+  })
+
+  document.querySelectorAll('[data-owner-center-action]').forEach(button => {
+    button.addEventListener('click', () => { void handleOwnerCenterLifecycle(button) })
   })
 
   document.querySelectorAll('[data-internal-open-center-id]').forEach((button) => {
@@ -23398,6 +23457,13 @@ function bindEvents() {
       event.stopPropagation()
       openInternalResetPasswordConfirm(button.dataset.internalResetAdminCenterId)
     })
+  })
+
+  document.querySelector('[data-internal-management-refresh]')?.addEventListener('click', () => {
+    if (['createStatus','resetStatus','revokeStatus','restoreStatus','ownerHandoffStatus'].some(key => internalCenterAdminAccountsState[key] === 'submitting')) return
+    internalCenterAdminAccountsState = {...clearEphemeralLifecycleState(internalCenterAdminAccountsState),status:'loading'}
+    render()
+    void loadInternalCenterAdminAccounts(cloudStatus.user?.id || '', internalCentersListState.centers)
   })
 
   document.querySelectorAll('[data-internal-create-admin-center-id]').forEach((button) => {
