@@ -384,6 +384,7 @@ export function projectC54FinanceTransaction(row = {}) {
     id: row.id,
     localSourceId: cleanText(row.local_source_id),
     transactionCode: cleanText(row.transaction_code),
+    documentCode: cleanText(row.document_code),
     type,
     categoryId: cleanText(row.category_id),
     category: cleanText(row.category_name),

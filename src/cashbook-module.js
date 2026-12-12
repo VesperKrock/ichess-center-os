@@ -684,7 +684,7 @@ function renderCashbookTransactionRow(transaction) {
   return `
     <tr class="cashbook-row">
       <td>${formatDate(transaction.transactionDate)}</td>
-      <td><span class="cashbook-type-badge is-${transaction.type}">${getTypeLabel(transaction.type)}</span></td>
+      <td><span class="cashbook-type-badge is-${transaction.type}">${getTypeLabel(transaction.type)}</span>${transaction.documentCode ? `<br><small>${escapeHtml(transaction.documentCode)}</small>` : ''}</td>
       <td title="${escapeAttribute(transaction.category)}">${escapeHtml(transaction.category || 'Chưa phân loại')}</td>
       <td title="${escapeAttribute(transaction.personName)}">${transaction.personName ? escapeHtml(transaction.personName) : 'Chưa có nội dung chi tiết'}</td>
       <td title="${escapeAttribute(transaction.method)}">${escapeHtml(transaction.method || 'Khác')}</td>

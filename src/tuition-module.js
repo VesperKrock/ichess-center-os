@@ -1,4 +1,5 @@
 import { validateRecurringDiscountPolicy } from './excel-initial-baseline.js'
+import { getStudentBusinessCode } from './student-data.js'
 // One operator model: frozen cycles and issued receipts, never old metadata.
 export const initialTuitionFilters = {
   query: '',
@@ -509,29 +510,33 @@ export function renderTuitionModule(context, state) {
     receiptStatus: context.receiptStatus,
     receipts: context.receipts,
   })
-  const f = state.filters,
-    filtered = rows.filter(
-      (r) =>
-        searchable(
-          `${r.student.fullName} ${r.student.parentName} ${r.student.parentPhone}`,
-        ).includes(searchable(f.query)) &&
-        (f.status === 'all' ||
-          (f.status === 'debt' && r.presentation.outstandingAmount > 0) ||
-          (f.status === 'no-package' && r.presentation.noPackage) ||
-          (f.status === 'initial' && r.presentation.needsInitialSetup) ||
-          (f.status === 'not-opened' && r.presentation.financialPending) ||
-          (f.status === 'reminder' && !!r.presentation.reminderLabel)) &&
-        (f.package === 'all' || r.packageKind === f.package),
-    )
+  const f = state.filters
+  const query = searchable(f.query)
+  const receiptMatchIds = new Set(query ? (context.receipts ?? [])
+    .filter((receipt) => searchable(receipt.receiptNumber).includes(query))
+    .map((receipt) => receipt.studentId) : [])
+  const filtered = rows.filter(
+    (r) =>
+      (searchable(`${r.student.fullName} ${r.student.parentName} ${r.student.parentPhone} ${getStudentBusinessCode(r.student)}`)
+        .includes(query) || receiptMatchIds.has(r.student.id)) &&
+      (f.status === 'all' ||
+        (f.status === 'debt' && r.presentation.outstandingAmount > 0) ||
+        (f.status === 'no-package' && r.presentation.noPackage) ||
+        (f.status === 'initial' && r.presentation.needsInitialSetup) ||
+        (f.status === 'not-opened' && r.presentation.financialPending) ||
+        (f.status === 'reminder' && !!r.presentation.reminderLabel)) &&
+      (f.package === 'all' || r.packageKind === f.package),
+  )
   const pending = ['idle', 'loading'].includes(context.readStatus),
     failed = !pending && context.readStatus !== 'ready'
   const renderRow = (r) => {
     const p = r.presentation,
       id = r.student.id,
-      t = p.paymentTarget
-    return `<tr class="tuition-clickable-row" data-tuition-row-student-id="${html(id)}"><td><div class="tuition-student-cell"><strong>${html(r.student.fullName)}</strong><span>PH: ${html(r.student.parentName || 'Chưa cập nhật')}</span><small>${html(r.student.parentPhone || '')}</small></div></td><td><button class="tuition-simple-progress" type="button" data-tu-action="detail" data-tu-student-id="${html(id)}"><strong>${html(p.termLabel)}${p.noPackage || p.needsInitialSetup ? '' : ` · ${html(p.progressLabel)}`}</strong><span>${html(p.packageLabel)}</span></button></td><td>${badge(p)}</td><td><div class="tuition-simple-actions">${t ? btn('Ghi nhận thanh toán', 'payment', id, t.cycleId) : p.action === 'none' ? `<span>${html(p.actionLabel)}</span>` : p.action === 'loading' ? '<span>Đang tải học phí…</span>' : btn(p.actionLabel, p.action, id, p.cycleId)}${p.canPrintTbhp && p.action !== 'tbhp' ? btn('TBHP', 'tbhp', id, p.cycleId, 'class="tuition-document-action"') : ''}${btn('Chi tiết', 'detail', id, p.cycleId, 'class="tuition-detail-link"')}</div>${p.reminderLabel ? `<small>${html(p.reminderLabel)}</small>` : ''}</td></tr>`
+      t = p.paymentTarget,
+      studentCode = getStudentBusinessCode(r.student)
+    return `<tr class="tuition-clickable-row" data-tuition-row-student-id="${html(id)}"><td><div class="tuition-student-cell"><strong>${html(r.student.fullName)}</strong>${studentCode ? `<small>${html(studentCode)}</small>` : ''}<span>PH: ${html(r.student.parentName || 'Chưa cập nhật')}</span><small>${html(r.student.parentPhone || '')}</small></div></td><td><button class="tuition-simple-progress" type="button" data-tu-action="detail" data-tu-student-id="${html(id)}"><strong>${html(p.termLabel)}${p.noPackage || p.needsInitialSetup ? '' : ` · ${html(p.progressLabel)}`}</strong><span>${html(p.packageLabel)}</span></button></td><td>${badge(p)}</td><td><div class="tuition-simple-actions">${t ? btn('Ghi nhận thanh toán', 'payment', id, t.cycleId) : p.action === 'none' ? `<span>${html(p.actionLabel)}</span>` : p.action === 'loading' ? '<span>Đang tải học phí…</span>' : btn(p.actionLabel, p.action, id, p.cycleId)}${p.canPrintTbhp && p.action !== 'tbhp' ? btn('TBHP', 'tbhp', id, p.cycleId, 'class="tuition-document-action"') : ''}${btn('Chi tiết', 'detail', id, p.cycleId, 'class="tuition-detail-link"')}</div>${p.reminderLabel ? `<small>${html(p.reminderLabel)}</small>` : ''}</td></tr>`
   }
-  return `<section class="tuition-module ${state.panel ? 'form-open' : ''}" data-tu-read-status="${html(context.readStatus)}" data-tuition-scroll-region="module"><div class="tuition-module-content" data-tuition-scroll-region="content">${failed ? `<p class="tuition-domain-notice is-warning" role="alert">Không tải được học phí. ${btn('Làm mới', 'refresh')}</p>` : pending ? '<p class="tuition-domain-notice is-loading" role="status">Đang tải học phí…</p>' : ''}${state.message ? `<p class="tuition-domain-notice" role="alert">${html(state.message)}</p>` : ''}<div class="tuition-overview"><div class="tuition-filter-row"><label><input type="search" data-tu-filter="query" value="${html(f.query)}" placeholder="Tìm tên học viên, phụ huynh, SĐT…" aria-label="Tìm học viên"></label><label><select data-tu-filter="status" aria-label="Trạng thái">${[
+  return `<section class="tuition-module ${state.panel ? 'form-open' : ''}" data-tu-read-status="${html(context.readStatus)}" data-tuition-scroll-region="module"><div class="tuition-module-content" data-tuition-scroll-region="content">${failed ? `<p class="tuition-domain-notice is-warning" role="alert">Không tải được học phí. ${btn('Làm mới', 'refresh')}</p>` : pending ? '<p class="tuition-domain-notice is-loading" role="status">Đang tải học phí…</p>' : ''}${state.message ? `<p class="tuition-domain-notice" role="alert">${html(state.message)}</p>` : ''}<div class="tuition-overview"><div class="tuition-filter-row"><label><input type="search" data-tu-filter="query" value="${html(f.query)}" placeholder="Tìm tên, mã học viên, số phiếu thu, SĐT…" aria-label="Tìm học viên"></label><label><select data-tu-filter="status" aria-label="Trạng thái">${[
     ['all', 'Tất cả trạng thái'],
     ['debt', 'Chưa thanh toán'],
     ['reminder', 'Sắp hết buổi'],

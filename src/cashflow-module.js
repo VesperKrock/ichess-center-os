@@ -220,7 +220,7 @@ export function renderCashflowModule(
             <input
               type="search"
               value="${escapeAttribute(activeFilters.query)}"
-              placeholder="Tìm hạng mục, nội dung chi tiết..."
+              placeholder="Tìm mã phiếu, mã giao dịch, hạng mục, nội dung..."
               data-cashflow-filter="query"
             />
           </label>
@@ -363,7 +363,9 @@ export function filterCloudGalleryAttachments(
 export function getFilteredCashflowTransactions(transactions, filters = initialCashflowFilters) {
   const activeFilters = { ...initialCashflowFilters, ...filters }
   const normalizedQuery = normalizeText(activeFilters.query)
-  const queryDigits = String(activeFilters.query ?? '').replace(/\D/g, '')
+  const queryDigits = normalizedQuery.includes('-') && /\p{L}/u.test(normalizedQuery)
+    ? ''
+    : String(activeFilters.query ?? '').replace(/\D/g, '')
   const periodRange = getCashflowPeriodRange(activeFilters)
 
   return [...transactions]
@@ -383,6 +385,7 @@ export function getFilteredCashflowTransactions(transactions, filters = initialC
           transaction.note,
           transaction.id,
           transaction.transactionCode,
+          transaction.documentCode,
           getSourceBadgeLabel(transaction.sourceModule),
           transaction.attachment?.name,
           formatMoney(transaction.amount),
@@ -1094,6 +1097,7 @@ function renderTransactionRow(transaction, cloudAttachmentOptions = {}) {
       <td>${formatDate(transaction.transactionDate)}</td>
       <td class="cashflow-transaction-cell">
         <span class="cashflow-type-badge is-${transaction.type}">${getTypeLabel(transaction.type)}</span>
+        ${transaction.documentCode ? `<small>${escapeHtml(transaction.documentCode)}</small>` : ''}
       </td>
       <td class="cashflow-category-cell" title="${escapeAttribute(categoryLabel)}">
         <strong>${escapeHtml(categoryLabel)}</strong>
@@ -1142,6 +1146,10 @@ function renderTransactionRow(transaction, cloudAttachmentOptions = {}) {
   `
 }
 
+export function getCashflowDocumentLabel(documentCode) {
+  return /-PC-\d+$/.test(documentCode) ? 'Số phiếu chi' : 'Số phiếu thu'
+}
+
 function renderCashflowTransactionDetail(state) {
   const transaction = state.transaction || {}
   const transactionCode = state.transactionCode || transaction.transactionCode || transaction.id || '—'
@@ -1153,6 +1161,7 @@ function renderCashflowTransactionDetail(state) {
   const evidenceStatus = getCashflowTransactionDetailEvidenceStatus(state)
   const rows = [
     ['Mã giao dịch', transactionCode],
+    ...(transaction.documentCode ? [[getCashflowDocumentLabel(transaction.documentCode), transaction.documentCode]] : []),
     ['Loại', getTypeLabel(transaction.type)],
     ['Hạng mục', transaction.category],
     ['Số tiền', formatMoney(transaction.amount)],

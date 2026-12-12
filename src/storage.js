@@ -1,4 +1,5 @@
 import { normalizeTeacherDisplayName } from './class-session-teacher-display.js'
+import { getStudentBusinessCode } from './student-data.js'
 ﻿import {
   getStaffAdministrativeProfileCollectionIssues,
   normalizeStaffAdministrativeProfiles,
@@ -1310,7 +1311,7 @@ export function saveStoredInventoryRequests(requests) {
 }
 
 function normalizeStudents(students) {
-  return students.map((student, index) => {
+  return students.map((student) => {
     const studentWithoutInstructor = { ...student }
     delete studentWithoutInstructor.mainTeacherName
     delete studentWithoutInstructor.assignedTeacherId
@@ -1322,7 +1323,7 @@ function normalizeStudents(students) {
     )
     const parentPhone = String(student.parentPhone || motherPhone || fatherPhone)
     const classSessionIds = normalizeStringArray(student.classSessionIds)
-    const studentCode = normalizeStudentCode(student.studentCode || student.code || student.internalCode, index)
+    const studentCode = getStudentBusinessCode(student)
 
     if (Array.isArray(student.careNotes)) {
       return {
@@ -1547,16 +1548,6 @@ function normalizeStudentText(value) {
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
-}
-
-function normalizeStudentCode(value, index) {
-  const existingCode = String(value ?? '').trim()
-
-  if (existingCode) {
-    return existingCode
-  }
-
-  return `HV-${String(index + 1).padStart(4, '0')}`
 }
 
 function normalizeNotificationType(type) {

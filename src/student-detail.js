@@ -1,4 +1,5 @@
 import { getStudentNextAction, renderStudentOverviewAction } from './student-overview.js'
+import { getStudentBusinessCode } from './student-data.js'
 import { resolveA3TeacherForDate } from './cloud-authoritative-teacher-history.js'
 import { getStudentStatusPresentation } from './student-status-presentation.js'
 import { formatStudentBirthInformation, getStudentAge, getStudentBirthInformation } from './student-birth-information.js'
@@ -43,6 +44,7 @@ export function renderStudentDetail(student, _teachers = [], classSessions = [],
     return renderStudentNotFound()
   }
 
+  const studentCode = getStudentBusinessCode(student)
   const careNotes = getSortedCareNotes(student)
   const latestCareNote = careNotes[0]
   const activeClassSessions = classSessions.filter((item) => item.status !== 'inactive')
@@ -85,6 +87,7 @@ export function renderStudentDetail(student, _teachers = [], classSessions = [],
             <span class="student-detail-level-badge">${getEscapedLevelLabel(student.level)}</span>
           </div>
           <p class="student-detail-identity-meta">${formatStudentBirthInformation(student)}${getStudentBirthInformation(student).kind === 'full' ? ` · ${formatAgeLabel(student.birthDate)}` : ''} · ${getGenderLabel(student.gender)}</p>
+          ${studentCode ? `<p class="student-detail-identity-meta">Mã học viên ${escapeHtml(studentCode)}</p>` : ''}
           <p class="student-detail-contact-meta">PH: ${displayValue(student.parentName)} · ${displayValue(formatPhoneNumber(primaryParentPhone))}</p>
         </div>
         <div class="student-detail-hero-actions">

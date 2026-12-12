@@ -1025,6 +1025,11 @@
   width: fit-content;
 }
 
+.desktop-window.is-finance-cashflow-window .cashflow-transaction-cell > small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .desktop-window.is-finance-cashflow-window .cashflow-transaction-cell > strong {
   margin-top: 5px;
   overflow: hidden;

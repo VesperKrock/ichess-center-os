@@ -300,3 +300,9 @@ export const legacyEightStudentSeed = [
 ]
 
 export const sampleStudents = legacyEightStudentSeed
+
+export function getStudentBusinessCode(student) {
+  return [student?.studentCode, student?.code, student?.internalCode]
+    .map((value) => String(value ?? '').trim())
+    .find(Boolean) || ''
+}

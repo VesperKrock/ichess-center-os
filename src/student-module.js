@@ -1,4 +1,4 @@
-import { botMilestones, sampleStudents, studentStatuses } from './student-data.js'
+import { botMilestones, getStudentBusinessCode, sampleStudents, studentStatuses } from './student-data.js'
 import { formatOperatorDate } from './operator-date-format.js'
 import { getStudentStatusPresentation } from './student-status-presentation.js'
 import {
@@ -253,7 +253,7 @@ export function renderStudentModule(
               <input
                 type="search"
                 value="${escapeAttribute(filters.query)}"
-                placeholder="Tìm học viên, phụ huynh, số điện thoại, trường học..."
+                placeholder="Tìm tên, mã học viên, phụ huynh, số điện thoại, trường học..."
                 data-student-filter="query"
               />
             </label>
@@ -358,6 +358,7 @@ export function getFilteredStudents(
       !normalizedQuery ||
       [
         student.fullName,
+        getStudentBusinessCode(student),
         student.parentName,
         student.schoolName,
         ...classSessionLabels,
@@ -1117,6 +1118,7 @@ function compareText(firstValue, secondValue) {
 }
 
 function renderStudentRow(student, classSessions = [], tuitionRows = []) {
+  const studentCode = getStudentBusinessCode(student)
   const statusLabel = getStudentStatusPresentation(student)
   const hasCareNote = hasRealCareNote(student)
   const contactPhone = student.motherPhone || student.fatherPhone || student.parentPhone
@@ -1133,6 +1135,7 @@ function renderStudentRow(student, classSessions = [], tuitionRows = []) {
           <div>
             <strong title="${escapeAttribute(student.fullName)}">${escapeHtml(getAuthoritativeStudentName(student.fullName))}</strong>
             <span>${formatBirthDate(student)}</span>
+            ${studentCode ? `<span>${escapeHtml(studentCode)}</span>` : ''}
           </div>
         </div>
       </td>

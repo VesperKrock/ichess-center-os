@@ -1,4 +1,4 @@
-import { getCashflowSyncedTransactionDetailContext } from './cashflow-module.js'
+import { getCashflowDocumentLabel, getCashflowSyncedTransactionDetailContext } from './cashflow-module.js'
 
 export const CASHFLOW_TRANSACTION_PRINT_ROOT_CLASS = 'cashflow-transaction-print-runtime-root'
 export const CASHFLOW_TRANSACTION_PRINT_ROOT_SELECTOR = `.${CASHFLOW_TRANSACTION_PRINT_ROOT_CLASS}`
@@ -31,6 +31,7 @@ export function createCashflowTransactionPrintSnapshot({
     transaction: {
       id: String(transaction.id || ''),
       code: String(transactionCode || transaction.transactionCode || transaction.id || EMPTY_VALUE),
+      documentCode: String(transaction.documentCode || '').trim(),
       type: normalizeTransactionType(transaction.type),
       typeLabel: getTransactionTypeLabel(transaction.type),
       category: displayText(transaction.category),
@@ -112,6 +113,7 @@ export function renderCashflowTransactionPrintDocument(snapshot) {
         <dl>
           ${[
             ['Mã giao dịch', transaction.code],
+            ...(transaction.documentCode ? [[getCashflowDocumentLabel(transaction.documentCode), transaction.documentCode]] : []),
             ['Loại', transaction.typeLabel],
             ['Danh mục', transaction.category],
             ['Số tiền', transaction.amountLabel],
