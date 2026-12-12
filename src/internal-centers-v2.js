@@ -32,6 +32,11 @@ export function getManagementReasonLabel(code) {
 }
 
 export function getManagementEventLabel(type) {
+  const centerLabel = {
+    CENTER_RENAME: 'Cập nhật thông tin cơ sở', CENTER_ARCHIVE: 'Lưu trữ cơ sở',
+    CENTER_DELETE: 'Xóa cơ sở', CENTER_RESTORE: 'Khôi phục cơ sở',
+  }[type]
+  if (centerLabel) return centerLabel
   if (/INITIAL_CREDENTIAL/.test(type)) return 'Xử lý thông tin kích hoạt'
   if (/REVOK/.test(type)) return 'Thu hồi quyền'
   if (/RESTOR/.test(type)) return 'Khôi phục quyền'
