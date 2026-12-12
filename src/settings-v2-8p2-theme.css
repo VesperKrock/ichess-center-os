@@ -1293,3 +1293,43 @@
 .desktop-window.is-settings-window .settings-class-session-form-error {
   color: var(--settings-danger, #e88989);
 }
+.recovery-history .recovery-actions,
+.recovery-history .recovery-event-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+
+.recovery-history .recovery-purge-plan {
+  max-height: 14rem;
+  overflow: auto;
+}
+
+.recovery-history .recovery-events {
+  list-style: none;
+  padding: 0;
+}
+
+.recovery-history .recovery-events > li {
+  border-top: 1px solid currentColor;
+  padding: .65rem 0;
+  overflow-wrap: anywhere;
+}
+
+.recovery-history .recovery-preview {
+  width: 100%;
+  table-layout: fixed;
+  text-align: left;
+}
+
+.recovery-history .recovery-preview :is(th, td) {
+  padding: .35rem;
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.recovery-history .recovery-preview th:first-child {
+  width: 20%;
+}

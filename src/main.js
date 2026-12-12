@@ -625,6 +625,7 @@ import {
   validateSettingsTuitionPackageForm,
 } from './settings-module.js'
 import './settings-v2-8p2-theme.css'
+import { createRecoveryHistory, renderRecoveryHistory } from './recovery-history.js'
 import { isOwnerAuditContext, renderOwnerAttendanceAudit } from './owner-attendance-audit.js'
 import { createOwnerAttendanceAuditController } from './owner-attendance-audit-controller.js'
 import './owner-attendance-audit-theme.css'
@@ -1136,6 +1137,7 @@ let attendanceCellNoteFormState = null
 let studentFormState = null
 let settingsFilters = { ...initialSettingsFilters }
 let settingsActiveTab = 'class-sessions'
+let recoveryHistoryController = null
 let ownerAttendanceAuditController = null
 let settingsClassSessionFormState = null
 let settingsCenterProfileFormState = null
@@ -1779,6 +1781,39 @@ function getReportChecklistController() {
 function getOwnerAttendanceAuditContext() {
   return { ...getCurrentCanonicalCenterContext(), accountId: cloudStatus.user?.id || '',
     membershipStatus: String(cloudStatus.membership?.status || '').toLowerCase() }
+}
+
+function getRecoveryHistoryContext() {
+  const center = getCurrentCanonicalCenterContext()
+  const accountId = cloudStatus.user?.id
+  return center.ok && accountId && cloudStatus.isSystemOwner && !cloudStatus.credentialChangeRequired
+    ? { centerId: center.centerId, accountId } : null
+}
+
+function getRecoveryHistoryController() {
+  if (!recoveryHistoryController) recoveryHistoryController = createRecoveryHistory({
+    getContext: getRecoveryHistoryContext, getSupabase: getSupabaseClient, onChange: render,
+    onRestored: async (modules, context) => {
+      const current = getRecoveryHistoryContext()
+      if (current?.centerId !== context.centerId || current.accountId !== context.accountId) return
+      const moduleIds = new Set(modules.flatMap(module => {
+        if (module === 'so-quy-thu-chi') return ['thu-chi', 'so-quy', 'nhom-tai-chinh', 'bao-cao']
+        if (module === 'khach-hang') return ['khach-hang-tu-van', 'thoi-khoa-bieu']
+        if (module === 'hoc-phi') return ['hoc-phi', 'cai-dat-co-so']
+        if (module === 'hoc-vien') return [module, 'hoc-phi', 'bang-diem-danh', 'thoi-khoa-bieu', 'khach-hang-tu-van', 'bao-cao']
+        if (module === 'bang-diem-danh') return [module, 'hoc-phi', 'bao-cao']
+        if (module === 'thoi-khoa-bieu') return [module, 'bang-diem-danh', 'bao-cao']
+        return [module]
+      }))
+      const activeModules = new Set(openWindows.map(item => item.moduleId))
+      await Promise.allSettled([
+        ...[...moduleIds].filter(id => activeModules.has(id))
+          .map(id => refreshModuleAuthoritativeUpstreams(id, { reason: 'recovery' })),
+        ...(modules.includes('bang-diem-danh') ? [refreshAuthoritativeUpstream('calendar-notes', 'recovery')] : []),
+      ])
+    },
+  })
+  return recoveryHistoryController
 }
 
 function getOwnerAttendanceAuditController() {
@@ -2932,6 +2967,7 @@ function resetTransientStateForCenterSwitch() {
   parentConsultations = []
   settingsFilters = { ...initialSettingsFilters }
   settingsActiveTab = 'class-sessions'
+  recoveryHistoryController?.reset()
   ownerAttendanceAuditController?.reset()
   settingsClassSessionFormState = null
   tuitionOperatorState.filters = { ...initialTuitionFilters }
@@ -13194,6 +13230,9 @@ function renderWindowBody(windowItem) {
       getSettingsCloudDbPanelState(),
       {
         activeTab: settingsActiveTab,
+        recoveryAccess: Boolean(getRecoveryHistoryContext()),
+        recoveryBody: settingsActiveTab === 'recovery-history' && getRecoveryHistoryContext()
+          ? renderRecoveryHistory(getRecoveryHistoryController().getState()) : '',
         auditAccess,
         auditBody: auditState ? renderOwnerAttendanceAudit(auditState, getOwnerAttendanceAuditProjection(auditState), auditAccess) : '',
         classSessionDeletePolicies: getCurrentClassSessionDeletePolicyMap(),
@@ -26970,13 +27009,45 @@ function bindEvents() {
   document.querySelectorAll('[data-settings-tab]').forEach((button) => {
     button.addEventListener('click', () => {
       if (button.dataset.settingsTab === 'audit-log' && !isOwnerAuditContext(getOwnerAttendanceAuditContext())) return
+      if (button.dataset.settingsTab === 'recovery-history' && !getRecoveryHistoryContext()) return
       settingsActiveTab = button.dataset.settingsTab || 'class-sessions'
       settingsClassSessionFormState = null
       settingsCenterProfileFormState = null
       settingsTuitionPackageFormState = null
       render()
       if (settingsActiveTab === 'audit-log') void getOwnerAttendanceAuditController().open()
+      if (settingsActiveTab === 'recovery-history') void getRecoveryHistoryController().load()
     })
+  })
+
+  document.querySelector('[data-recovery-filters]')?.addEventListener('submit', (event) => {
+    event.preventDefault()
+    void getRecoveryHistoryController().filter(Object.fromEntries(new FormData(event.currentTarget)))
+  })
+  document.querySelectorAll('[data-recovery-select]').forEach(input => input.addEventListener('change', () => {
+    getRecoveryHistoryController().select(input.dataset.recoverySelect, input.checked)
+  }))
+  document.querySelectorAll('[data-recovery-expand]').forEach(button => button.addEventListener('click', () => {
+    getRecoveryHistoryController().expand(button.dataset.recoveryExpand)
+  }))
+  document.querySelector('[data-recovery-action="load"]')?.addEventListener('click', () => { void getRecoveryHistoryController().load() })
+  document.querySelector('[data-recovery-action="more"]')?.addEventListener('click', () => { void getRecoveryHistoryController().load({ more: true }) })
+  document.querySelector('[data-recovery-action="select-visible"]')?.addEventListener('click', () => { getRecoveryHistoryController().selectVisible() })
+  document.querySelector('[data-recovery-action="trash"]')?.addEventListener('click', () => { void getRecoveryHistoryController().toggleTrash() })
+  document.querySelectorAll('[data-recovery-action="purge"], [data-recovery-action="purge-all"]').forEach(button => {
+    button.addEventListener('click', () => {
+      getRecoveryHistoryController().preparePurge(button.dataset.recoveryAction === 'purge-all')
+      document.querySelector('.recovery-purge-plan')?.scrollIntoView({ block: 'nearest' })
+    })
+  })
+  document.querySelector('[data-recovery-action="confirm-purge"]')?.addEventListener('click', () => { void getRecoveryHistoryController().restore({ purge: true }) })
+  document.querySelector('[data-recovery-action="cancel-purge"]')?.addEventListener('click', () => { getRecoveryHistoryController().cancelPurge() })
+  document.querySelector('[data-recovery-action="restore"]')?.addEventListener('click', () => {
+    const controller = getRecoveryHistoryController()
+    const { events, selected } = controller.getState()
+    const revisitsVersion = events.some(item => selected.has(item.id) && item.review_id)
+    const detail = revisitsVersion ? ' Các phiên bản cũ sẽ thay thế những sửa đổi liên tiếp vừa được đối chiếu.' : ''
+    if (window.confirm(`Khôi phục ${selected.size} mục đã chọn?${detail}`)) void controller.restore()
   })
 
   document.querySelectorAll('[data-owner-audit-filter]').forEach(control => {

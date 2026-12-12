@@ -259,9 +259,10 @@ export function renderSettingsModule(
   options = {},
 ) {
   const activeFilters = { ...initialSettingsFilters, ...filters }
-  const visibleTabs = options.auditAccess === true
-    ? [...settingsTabOptions, { id: 'audit-log', label: 'Nhật ký thay đổi' }]
-    : settingsTabOptions
+  const visibleTabs = [...settingsTabOptions,
+    ...(options.auditAccess === true ? [{ id: 'audit-log', label: 'Nhật ký thay đổi' }] : []),
+    ...(options.recoveryAccess ? [{ id: 'recovery-history', label: 'Lịch sử phiên bản' }] : []),
+  ]
   const activeTab = visibleTabs.some((tab) => tab.id === options.activeTab)
     ? options.activeTab
     : 'class-sessions'
@@ -308,6 +309,7 @@ export function renderSettingsModule(
       </div>
 
       ${activeTab === 'audit-log' && options.auditAccess === true ? options.auditBody || '' : ''}
+      ${activeTab === 'recovery-history' && options.recoveryAccess ? options.recoveryBody || '' : ''}
       ${activeTab === 'center-info' ? renderCenterInfoPanel(centerInfo, cloudDbPanelState, {
         centerSettingsState,
         centerProfileFormState: options.centerProfileFormState,
