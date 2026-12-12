@@ -897,6 +897,8 @@ const preservedScrollTargets = [
   ['.inventory-request-table-wrap', 'inventory-request-table'],
   ['.inventory-request-panel', 'inventory-request-panel'],
   ['.settings-class-session-table-wrap', 'settings-class-session-table'],
+  ['.settings-tabs', 'settings-tabs'],
+  ['.recovery-history', 'recovery-history'],
   ['.attendance-board-sheet-wrap', 'attendance-board-sheet'],
 ]
 const preservedScrollSelector = preservedScrollTargets.map(([selector]) => selector).join(',')
@@ -8759,11 +8761,11 @@ function render() {
 
 function observeDashboardTaskbar() {
   dashboardTaskbarObserver?.disconnect()
-  const dashboard = document.querySelector('.dashboard')
+  const shell = document.querySelector('.app-shell')
   const taskbar = document.querySelector('.taskbar')
-  if (!dashboard || !taskbar) return
+  if (!shell || !taskbar) return
 
-  const update = () => dashboard.style.setProperty(
+  const update = () => shell.style.setProperty(
     '--dashboard-taskbar-height', `${Math.ceil(taskbar.getBoundingClientRect().height)}px`,
   )
   update()
@@ -8820,6 +8822,8 @@ function shouldDeferRenderForTextEditing() {
   if (activeElement?.closest('[data-owner-dialog]')) return false
 
   if (activeElement?.matches?.('[data-owner-audit-filter], [data-owner-audit-date]')) return false
+
+  if (activeElement?.matches?.('[data-recovery-select]')) return false
 
   // Checklist controls display persisted state, so a focused checkbox/select
   // must not defer the completion or read response until focus leaves the field.
@@ -8998,6 +9002,10 @@ function getStableElementSelector(element) {
     'data-attendance-baseline-cell-input',
     'data-report-filter',
     'data-owner-audit-filter',
+    'data-settings-tab',
+    'data-recovery-select',
+    'data-recovery-expand',
+    'data-recovery-action',
     'data-staff-filter',
     'data-staff-form-field',
     'data-staff-lifecycle-field',
@@ -16245,9 +16253,7 @@ async function softDeleteStudent(studentId) {
     return
   }
 
-  const confirmed = window.confirm(
-    'Bạn có chắc muốn xóa hồ sơ học viên này khỏi danh sách chính không?\nDữ liệu sẽ được tạm ẩn, chưa xóa vĩnh viễn.',
-  )
+  const confirmed = window.confirm('Bạn có chắc muốn xóa học viên này không?')
 
   if (!confirmed) {
     return

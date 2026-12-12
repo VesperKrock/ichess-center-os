@@ -36,16 +36,13 @@
     "held": []
   },
   "HV-006": {
-    "mode": "REFERENCE_ONLY",
+    "mode": "PARTIAL",
     "held": [
       {
         "question": "Đổi ảnh đại diện học viên thế nào?"
       },
       {
         "question": "In hồ sơ học viên ở đâu?"
-      },
-      {
-        "question": "Xóa hồ sơ có xóa học phí không?"
       }
     ]
   },

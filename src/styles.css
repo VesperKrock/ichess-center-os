@@ -22611,25 +22611,28 @@ h3 {
     padding-bottom: 16px;
   }
 
+  .desktop-area.is-login-gated {
+    height: auto;
+    min-height: 100dvh;
+    padding: 16px;
+  }
+
+  .app-auth-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .dashboard {
     max-height: none;
-    padding-bottom: var(--dashboard-taskbar-height, 280px);
+    padding-bottom: var(--dashboard-taskbar-height, 100px);
     overflow: visible;
   }
 
-  .window-titlebar,
-  .room-heading,
-  .taskbar {
+  .room-heading {
     align-items: stretch;
     flex-direction: column;
   }
 
-  .view-toggle,
-  .window-controls,
-  .start-button,
-  .taskbar-right,
-  .taskbar-clock,
-  .notification-bell {
+  .view-toggle {
     width: 100%;
   }
 
@@ -23086,41 +23089,87 @@ h3 {
   }
 
   .window-layer {
-    position: static;
-    display: grid;
-    gap: 14px;
-    margin-top: 18px;
-    pointer-events: auto;
+    position: fixed;
+    inset: 0 0 var(--dashboard-taskbar-height, 100px);
+    z-index: 1;
   }
 
-  .desktop-window,
-  .desktop-window.maximized {
-    position: static;
-    width: 100% !important;
+  .app-shell .window-layer > .desktop-window {
+    position: absolute;
+    inset: 0 !important;
+    width: auto !important;
     height: auto !important;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  body:has(.window-layer > .desktop-window) {
+    overflow: hidden;
+  }
+
+  .app-shell .desktop-window > .window-titlebar {
+    gap: 8px;
+    height: auto;
+    min-height: 40px;
+  }
+
+  .app-shell .desktop-window > .window-titlebar .window-controls [data-window-action] {
+    min-width: 36px;
+    min-height: 34px;
+  }
+
+  .desktop-window > .window-titlebar [data-window-action='maximize'] {
+    display: none;
+  }
+
+  .app-shell .taskbar,
+  .app-shell:is(.is-finance-shell, :has(.desktop-window:is(.is-settings-window, .is-parent-consultation-window).maximized)) .taskbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    height: auto;
+    min-height: 0;
+    gap: 6px 8px;
+    padding: 6px 10px max(6px, env(safe-area-inset-bottom));
+  }
+
+  .app-shell .taskbar-left {
+    grid-column: 1 / -1;
+    flex-wrap: nowrap;
+  }
+
+  .app-shell .taskbar :is(button, .taskbar-clock) {
+    min-height: 34px;
+  }
+
+  .taskbar-left .center-profile-chip {
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .app-shell .taskbar-windows {
+    min-width: 0;
+    flex-wrap: nowrap;
+  }
+
+  .app-shell .taskbar-window {
     min-width: 0;
   }
 
-  .taskbar-left {
-    flex-wrap: wrap;
+  .app-shell .taskbar-right {
+    align-items: center;
+    flex-direction: row;
   }
 
-  .taskbar-windows {
-    width: 100%;
-    flex-wrap: wrap;
+  .taskbar .app-name,
+  .taskbar .taskbar-view-toggle {
+    display: none;
   }
 
-  .taskbar-window {
-    flex: 1 1 140px;
-  }
-
-  .taskbar-right {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .taskbar-item {
-    flex: 1 1 auto;
+  .taskbar-clock {
+    padding-inline: 5px;
+    font-size: 0.75rem;
   }
 
   .center-profile-popover {
@@ -23128,13 +23177,14 @@ h3 {
     bottom: calc(100% + 8px);
   }
 
-  .start-menu {
-    bottom: 160px;
+  .start-menu,
+  .window-overflow-menu {
+    bottom: calc(100% + 8px);
+    max-height: calc(100dvh - var(--dashboard-taskbar-height, 100px) - 16px);
   }
 
   .window-overflow-menu {
     right: 12px;
-    bottom: 160px;
   }
 
   .notification-center {

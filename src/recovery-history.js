@@ -17,6 +17,21 @@ const kinds = {
   crm_state: 'Thông tin tư vấn', crm_case: 'Hồ sơ tư vấn', crm_candidate: 'Học viên tiềm năng', crm_contact: 'Khách hàng',
   care_log: 'Nhật ký chăm sóc', crm_student_link: 'Liên kết khách hàng – học viên', profile: 'Thông tin cơ sở',
 }
+const fieldLabels = {
+  fullName: 'Họ và tên', studentCode: 'Mã học viên', birthDate: 'Ngày sinh', birthYear: 'Năm sinh',
+  schoolName: 'Trường', currentStatus: 'Trạng thái học', level: 'Cấp độ',
+  parentName: 'Tên phụ huynh', parentPhone: 'Số điện thoại phụ huynh',
+  name: 'Tên', display_name: 'Tên hiển thị', title: 'Tiêu đề', description: 'Mô tả',
+  phone: 'Số điện thoại', address: 'Địa chỉ', status: 'Trạng thái', note: 'Ghi chú',
+  attendanceStatus: 'Trạng thái điểm danh', occurrenceDate: 'Ngày học',
+  dayOfWeek: 'Ngày trong tuần', startTime: 'Giờ bắt đầu', endTime: 'Giờ kết thúc',
+  start_at: 'Thời điểm bắt đầu', end_at: 'Thời điểm kết thúc',
+  package_name: 'Tên gói học phí', total_sessions: 'Tổng số buổi', default_amount: 'Học phí mặc định',
+  receipt_number: 'Số Phiếu Thu', document_code: 'Mã chứng từ', transaction_date: 'Ngày giao dịch',
+  amount_minor: 'Số tiền', method: 'Phương thức thanh toán',
+  quantity: 'Số lượng', unit: 'Đơn vị tính', low_stock_threshold: 'Ngưỡng tồn kho thấp',
+  updatedAt: 'Thời điểm cập nhật', updated_at: 'Thời điểm cập nhật',
+}
 const limits = {
   NEWER_CHANGE: 'Có thay đổi mới hơn hoặc bản ghi đang được cập nhật.',
   DEPENDENCY: 'Có dữ liệu liên quan cần giữ nguyên.',
@@ -201,7 +216,7 @@ function preview(before, after) {
     .filter(key => JSON.stringify(old[key]) !== JSON.stringify(current[key]))
   const value = input => typeof input === 'object' && input !== null ? JSON.stringify(input, null, 2) : input ?? '—'
   return keys.length ? `<table class="recovery-preview"><thead><tr><th>Trường</th><th>Trước</th><th>Sau</th></tr></thead><tbody>${keys.map(key =>
-    `<tr><th scope="row">${html(key)}</th><td>${html(value(old[key]))}</td><td>${html(value(current[key]))}</td></tr>`).join('')}</tbody></table>`
+    `<tr><th scope="row">${html(Object.hasOwn(fieldLabels, key) ? fieldLabels[key] : key)}</th><td>${html(value(old[key]))}</td><td>${html(value(current[key]))}</td></tr>`).join('')}</tbody></table>`
     : '<p>Nội dung chính giữ nguyên. Thay đổi thuộc trạng thái hoặc phiên bản của bản ghi.</p>'
 }
 
@@ -213,16 +228,17 @@ export function renderRecoveryHistory(state) {
   const purgePlan = state.purgePlan || []
   const eligible = events.filter(event => !event.limit && !event.review_id)
   const allSelected = eligible.every(event => selected.has(event.id))
-  return `<section class="settings-class-session-panel recovery-history" aria-label="Lịch sử phiên bản">
-    <div class="settings-panel-header"><h4>${trash ? 'Thùng rác' : 'Lịch sử phiên bản'}</h4><div class="recovery-actions">
+  const title = trash ? 'Thùng rác' : 'Lịch sử phiên bản'
+  return `<section class="settings-class-session-panel recovery-history" aria-label="${title}" data-preserve-scroll-key="${trash ? 'trash' : 'history'}">
+    <div class="settings-panel-header"><h4>${title}</h4><div class="recovery-actions">
       <button type="button" data-recovery-action="trash" ${disabled}>${trash ? 'Về lịch sử phiên bản' : 'Mở Thùng rác'}</button>
       <button type="button" data-recovery-action="load" ${disabled}>Tải lại</button></div></div>
     ${trash ? '' : `<form class="settings-class-session-toolbar" data-recovery-filters>
-      <label>Từ ngày <input name="from" type="date" value="${html(f.from)}" ${disabled}></label>
-      <label>Đến ngày <input name="until" type="date" value="${html(f.until)}" ${disabled}></label>
-      <label>Mô-đun <select name="module" ${disabled}>${options(modules, f.module, 'Tất cả mô-đun')}</select></label>
-      <label>Người thực hiện <select name="actor" ${disabled}>${options(Object.fromEntries(actors.map(actor => [actor.id, actor.name || actor.id])), f.actor, 'Tất cả tài khoản')}</select></label>
-      <label>Thao tác <select name="operation" ${disabled}>${options(operations, f.operation, 'Tất cả thao tác')}</select></label>
+      <label><span>Từ ngày</span><input name="from" type="date" value="${html(f.from)}" ${disabled}></label>
+      <label><span>Đến ngày</span><input name="until" type="date" value="${html(f.until)}" ${disabled}></label>
+      <label><span>Mô-đun</span><select name="module" ${disabled}>${options(modules, f.module, 'Tất cả mô-đun')}</select></label>
+      <label><span>Người thực hiện</span><select name="actor" ${disabled}>${options(Object.fromEntries(actors.map(actor => [actor.id, actor.name || actor.id])), f.actor, 'Tất cả tài khoản')}</select></label>
+      <label><span>Thao tác</span><select name="operation" ${disabled}>${options(operations, f.operation, 'Tất cả thao tác')}</select></label>
       <button type="submit" ${disabled}>Lọc</button>
     </form>`}
     <div class="recovery-actions"><button type="button" data-recovery-action="select-visible" ${busy || !eligible.length ? 'disabled' : ''}>${allSelected && eligible.length ? 'Bỏ chọn các mục hiển thị' : 'Chọn các mục đủ điều kiện'}</button>

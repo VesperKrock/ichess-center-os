@@ -1293,12 +1293,86 @@
 .desktop-window.is-settings-window .settings-class-session-form-error {
   color: var(--settings-danger, #e88989);
 }
+.desktop-window.is-settings-window .recovery-history {
+  overflow: auto;
+}
+
+.desktop-window.is-settings-window .recovery-history .settings-panel-header {
+  height: auto;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.desktop-window.is-settings-window .recovery-history .settings-panel-header .recovery-actions {
+  flex-direction: row;
+  gap: 8px;
+}
+
+.desktop-window.is-settings-window .recovery-history .settings-class-session-toolbar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  height: auto;
+  min-height: 0;
+  flex: 0 0 auto;
+  align-items: end;
+  gap: 8px;
+}
+
+.desktop-window.is-settings-window .recovery-history .settings-class-session-toolbar label {
+  width: auto;
+  min-width: 0;
+}
+
+.recovery-history .settings-class-session-toolbar :is(input, select) {
+  min-width: 0;
+}
+
+.desktop-window.is-settings-window .recovery-history button,
+.desktop-window.is-settings-window .recovery-history .settings-panel-header .recovery-actions button {
+  width: auto;
+  max-width: 100%;
+  min-height: 34px;
+  height: auto;
+  border: 1px solid var(--settings-line-strong);
+  border-radius: 8px;
+  padding: 6px 10px;
+  color: var(--settings-text);
+  background: var(--settings-field);
+  font: inherit;
+  white-space: normal;
+  cursor: pointer;
+}
+
+.recovery-history .settings-class-session-toolbar button {
+  justify-self: start;
+}
+
+.desktop-window.is-settings-window .recovery-history :is([data-recovery-action='restore'], [data-recovery-action='confirm-purge']) {
+  border-color: var(--settings-primary);
+  color: var(--settings-primary-text);
+  background: var(--settings-primary);
+}
+
+.desktop-window.is-settings-window .recovery-history button:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+.desktop-window.is-settings-window .recovery-history :is(button, input, select):focus-visible {
+  outline: 2px solid var(--settings-text);
+  outline-offset: -2px;
+}
+
 .recovery-history .recovery-actions,
 .recovery-history .recovery-event-heading {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: .5rem;
+}
+
+.recovery-history .recovery-event-heading small {
+  color: var(--settings-muted);
 }
 
 .recovery-history .recovery-purge-plan {
@@ -1312,7 +1386,7 @@
 }
 
 .recovery-history .recovery-events > li {
-  border-top: 1px solid currentColor;
+  border-top: 1px solid var(--settings-line);
   padding: .65rem 0;
   overflow-wrap: anywhere;
 }
@@ -1332,4 +1406,30 @@
 
 .recovery-history .recovery-preview th:first-child {
   width: 20%;
+}
+
+@media (max-width: 780px) {
+  .desktop-window.is-settings-window .settings-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-bottom: 8px;
+  }
+
+  .desktop-window.is-settings-window .settings-tabs button {
+    flex: 0 0 auto;
+  }
+
+  .desktop-window.is-settings-window .settings-class-session-panel:not(.recovery-history) .settings-class-session-toolbar {
+    height: auto;
+    min-height: 0;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .desktop-window.is-settings-window .settings-class-session-panel:not(.recovery-history) .settings-class-session-toolbar label {
+    width: 100%;
+    min-width: 0;
+  }
 }

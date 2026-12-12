@@ -3983,3 +3983,9 @@
     min-height: 664px;
   }
 }
+
+@media (max-width: 780px) {
+  .app-shell .desktop-window.is-finance-window > .window-body {
+    overflow: auto;
+  }
+}

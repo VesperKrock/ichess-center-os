@@ -50,7 +50,7 @@
     },
     "cai-dat-co-so": {
       "purpose": "Chuẩn bị danh mục ca/gói, thông tin cơ sở và các mặc định phục vụ vận hành.",
-      "access": "Chỉ sửa trong cơ sở được cấp quyền. Nền dùng chung và nhật ký có điều kiện Owner riêng; danh mục nhập liệu hiện chỉ đọc.",
+      "access": "Admin thao tác trong cơ sở được cấp quyền. Owner có thể dùng Lịch sử phiên bản và Thùng rác trong cơ sở đang mở. Danh mục nhập liệu hiện chỉ đọc.",
       "availability": "Ca có lịch sử không được xóa tùy ý. Nhãn mẫu Danh mục nhập liệu khác form Học viên; dùng lựa chọn trên form thật. Tóm tắt tên cơ sở, nền chung và nhật ký còn cần xác minh."
     }
   }

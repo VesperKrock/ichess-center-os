@@ -638,6 +638,10 @@
   color: var(--student-note-text);
 }
 
+.is-student-list-window .student-stat-card.is-note :is(span, strong) {
+  color: inherit;
+}
+
 .is-student-list-window .student-content-grid {
   display: flex;
   min-width: 0;
