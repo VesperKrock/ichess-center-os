@@ -27279,7 +27279,7 @@ function bindEvents() {
       if (action === 'toggle-status') {
         if (button.disabled || v21CenterSettingsCapabilityState.isSaving) return
         if (tuitionPackage.isActive && !window.confirm(
-          `Ngưng dùng gói “${tuitionPackage.packageName}”? Gói này sẽ không còn được chọn cho lượt gán học phí mới; hồ sơ học phí cũ vẫn được giữ nguyên.`,
+          `Ngưng hoạt động gói “${tuitionPackage.packageName}”? Gói này sẽ không còn được chọn cho lượt gán học phí mới; hồ sơ học phí cũ vẫn được giữ nguyên.`,
         )) return
         if (centerId !== getCurrentCanonicalCenterContext().centerId) return
         button.disabled = true

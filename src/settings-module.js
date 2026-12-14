@@ -289,8 +289,8 @@ export function renderSettingsModule(
         </div>
         <div class="settings-summary">
           <span>${stats.total} ca học</span>
-          <span>${stats.active} đang dùng</span>
-          <span>${stats.inactive} đã ngưng</span>
+          <span>${stats.active} ${activeTab === 'tuition-packages' ? 'đang hoạt động' : 'đang dùng'}</span>
+          <span>${stats.inactive} ${activeTab === 'tuition-packages' ? 'ngưng hoạt động' : 'đã ngưng'}</span>
         </div>
       </div>
 
@@ -485,7 +485,7 @@ function renderTuitionPackagePanel(tuitionPackages, state = {}, formState = null
         </div>
         <button type="button" data-settings-package-action="open-create" ${ready && !state.isSaving ? '' : 'disabled aria-disabled="true"'}>+ Thêm gói</button>
       </div>
-      <p class="settings-product-note">Có thể nhập số buổi từ 1 đến 1000. Gói đã ngưng không dùng cho lượt gán mới; hồ sơ học phí cũ vẫn được giữ nguyên.</p>
+      <p class="settings-product-note">Có thể nhập số buổi từ 1 đến 1000. Gói ngưng hoạt động không dùng cho lượt gán mới; hồ sơ học phí cũ vẫn được giữ nguyên.</p>
       ${!ready || state.message ? renderCenterSettingsCapabilityNotice(state) : ''}
       <div class="settings-class-session-table-wrap">
         <table class="settings-class-session-table">
@@ -511,9 +511,9 @@ function renderTuitionPackagePanel(tuitionPackages, state = {}, formState = null
                     <td>${escapeHtml(tuitionPackage.totalSessions)}</td>
                     <td>${escapeHtml(formatMoney(tuitionPackage.defaultAmount))}</td>
                     <td>${tuitionPackage.maxCompletionWeeks ? `${escapeHtml(tuitionPackage.maxCompletionWeeks)} tuần` : '—'}</td>
-                    <td><span class="settings-status-badge ${tuitionPackage.isActive ? '' : 'inactive'}">${tuitionPackage.isActive ? 'Đang dùng' : 'Đã ngưng'}</span></td>
+                    <td><span class="settings-status-badge ${tuitionPackage.isActive ? '' : 'inactive'}">${tuitionPackage.isActive ? 'Đang hoạt động' : 'Ngưng hoạt động'}</span></td>
                     <td>${escapeHtml(tuitionPackage.note || '—')}</td>
-                    <td><div class="settings-class-session-actions"><button type="button" data-settings-package-action="open-edit" data-settings-package-id="${escapeAttribute(tuitionPackage.id)}" ${state.isSaving ? 'disabled' : ''}>Sửa</button><button type="button" data-settings-package-action="toggle-status" data-settings-package-id="${escapeAttribute(tuitionPackage.id)}" ${state.isSaving ? 'disabled' : ''}>${tuitionPackage.isActive ? 'Ngưng dùng' : 'Kích hoạt'}</button></div></td>
+                    <td><div class="settings-class-session-actions"><button type="button" data-settings-package-action="open-edit" data-settings-package-id="${escapeAttribute(tuitionPackage.id)}" ${state.isSaving ? 'disabled' : ''}>Sửa</button><button type="button" data-settings-package-action="toggle-status" data-settings-package-id="${escapeAttribute(tuitionPackage.id)}" ${state.isSaving ? 'disabled' : ''}>${tuitionPackage.isActive ? 'Ngưng hoạt động' : 'Kích hoạt'}</button></div></td>
                   </tr>
                 `).join('')
                 : `<tr><td class="settings-empty" colspan="8">${ready ? 'Chưa có gói học phí nào trong danh mục.' : 'Danh mục gói học phí chưa tải.'}</td></tr>`
@@ -585,7 +585,7 @@ function renderTuitionPackageForm(formState, state) {
           ${renderSettingsTextField('package', 'totalSessions', 'Tổng số buổi *', values.totalSessions, errors.totalSessions, { type: 'number', min: '1', max: '1000' })}
           ${renderSettingsTextField('package', 'maxCompletionWeeks', 'Thời gian tối đa hoàn thành khóa (tuần)', values.maxCompletionWeeks, errors.maxCompletionWeeks, { type: 'number', min: '1', max: '5200', placeholder: 'Để trống nếu chưa quy định' })}
           ${renderSettingsTextField('package', 'defaultAmount', 'Học phí mặc định (VNĐ) *', values.defaultAmount, errors.defaultAmount, { type: 'number', min: '0', step: '1' })}
-          <label><span>Trạng thái</span><select data-settings-package-field="isActive"><option value="true" ${values.isActive !== false ? 'selected' : ''}>Đang dùng</option><option value="false" ${values.isActive === false ? 'selected' : ''}>Đã ngưng</option></select></label>
+          <label><span>Trạng thái</span><select data-settings-package-field="isActive"><option value="true" ${values.isActive !== false ? 'selected' : ''}>Đang hoạt động</option><option value="false" ${values.isActive === false ? 'selected' : ''}>Ngưng hoạt động</option></select></label>
           ${renderSettingsTextareaField('package', 'note', 'Ghi chú', values.note, errors.note)}
         </div>
         ${errors.form ? `<p class="settings-form-error">${escapeHtml(errors.form)}</p>` : ''}
