@@ -20,6 +20,7 @@
 .attendance-ledger-legend > span:last-child { margin-left: auto; color: var(--attendance-muted); }
 .desktop-window.is-attendance-window .attendance-ledger-scroll {
   flex: 1 1 auto; min-height: 80px; min-width: 0; overflow: auto; overscroll-behavior: contain;
+  contain: layout style;
   border: 1px solid var(--attendance-line); border-radius: 8px; background: var(--attendance-panel);
 }
 .desktop-window.is-attendance-window .attendance-ledger-sheet { width: max-content; min-width: 0; table-layout: fixed; border-collapse: separate; border-spacing: 0; }

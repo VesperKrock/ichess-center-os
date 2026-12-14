@@ -20,6 +20,7 @@ import {
   initialAttendanceBoardFilters,
   renderAttendanceBoardModule,
 } from './attendance-board-module.js'
+import { renderDetail as renderAttendanceLedgerDetail } from './attendance-ledger-module.js'
 import { pullCanonicalAttendanceLedgerContext } from './cloud-attendance-ledger.js'
 import { pullMakeupBookingContext, mutateMakeupBooking } from './cloud-makeup-bookings.js'
 import { createOperationalCommandIdempotencyKey as createMakeupBookingKey } from './cloud-authoritative-attendance-tuition.js'
@@ -1128,6 +1129,8 @@ let attendanceBoardFilters = { ...initialAttendanceBoardFilters }
 let attendanceBoardDetailState = null
 let attendanceBoardDraft = createAttendanceBoardDraft()
 let attendanceBoardPdfSnapshot = null
+let attendanceMatrixRender = null
+const boundAttendanceMatrices = new WeakSet()
 let attendancePdfExportInFlight = false
 let attendanceLedgerContext = { status: 'idle', centerId: '', occurrences: [], assignments: [] }
 let attendanceLedgerReadRunId = 0
@@ -1574,6 +1577,15 @@ function canWriteCurrentAttendanceBoard() {
   })).canWrite
 }
 
+function hasCurrentAttendanceBoardUpstreams() {
+  return isModuleUpstreamCurrent('bang-diem-danh', 'core')
+    && isModuleUpstreamCurrent('bang-diem-danh', 'attendance')
+}
+
+function isAttendanceBoardDataReady() {
+  return hasCurrentAttendanceBoardUpstreams() && getCurrentAttendanceLedgerContext().status === 'ready'
+}
+
 function confirmAttendanceBoardNavigation() {
   const draft = getCurrentAttendanceBoardDraft()
   if (draft.saving) {
@@ -1592,6 +1604,7 @@ function confirmAttendanceBoardNavigation() {
 }
 
 function getCurrentAttendanceEditorCell() {
+  if (!isAttendanceBoardDataReady()) return null
   const detail = attendanceBoardDetailState
   const model = attendanceBoardPdfSnapshot?.centerId === getCurrentCanonicalCenterContext().centerId
     ? attendanceBoardPdfSnapshot.model : null
@@ -1601,13 +1614,16 @@ function getCurrentAttendanceEditorCell() {
   return cell ? { row, cell } : null
 }
 
+function getAttendanceCellButton(detail) {
+  if (!detail?.studentId) return null
+  return app.querySelector(`[data-attendance-cell-detail][data-student-id="${CSS.escape(detail.studentId)}"][data-schedule-session-id="${CSS.escape(detail.scheduleSessionId)}"][data-date-key="${CSS.escape(detail.dateKey)}"]`)
+}
+
 function positionAttendanceCellEditor() {
   const editor = document.querySelector('[data-attendance-cell-editor]')
   const detail = attendanceBoardDetailState
   if (!editor || !detail?.studentId) return
-  const anchor = [...document.querySelectorAll('[data-attendance-cell-detail]')].find(button =>
-    button.dataset.studentId === detail.studentId && button.dataset.scheduleSessionId === detail.scheduleSessionId
-      && button.dataset.dateKey === detail.dateKey)
+  const anchor = getAttendanceCellButton(detail)
   if (!anchor) return
   const bounds = anchor.getBoundingClientRect()
   const width = editor.offsetWidth, height = editor.offsetHeight
@@ -1615,10 +1631,42 @@ function positionAttendanceCellEditor() {
   editor.style.top = `${Math.max(12, bounds.bottom + height + 12 <= innerHeight ? bounds.bottom + 6 : bounds.top - height - 6)}px`
 }
 
+function renderAttendanceDetailInPlace() {
+  const marker = app.querySelector('[data-attendance-detail-end]')
+  const model = attendanceBoardPdfSnapshot?.model
+  const center = getCurrentCanonicalCenterContext()
+  if (!marker || !model || !center.ok || attendanceBoardPdfSnapshot.centerId !== center.centerId
+    || !isAttendanceBoardDataReady()) {
+    render()
+    return
+  }
+
+  if (marker.previousElementSibling?.matches('[data-attendance-window-detail]')) marker.previousElementSibling.remove()
+  if (!attendanceBoardDetailState) return
+  const draft = getCurrentAttendanceBoardDraft()
+  marker.insertAdjacentHTML('beforebegin', renderAttendanceLedgerDetail(attendanceBoardDetailState, model, draft, {
+    canWrite: canWriteCurrentAttendanceBoard(),
+    saving: draft.saving,
+    uncertain: draft.uncertain,
+  }))
+  const detail = marker.previousElementSibling
+  if (detail?.matches('[data-attendance-window-detail]')) bindAttendanceDetailEvents(detail)
+  positionAttendanceCellEditor()
+}
+
+function closeAttendanceCellEditor() {
+  const draft = getCurrentAttendanceBoardDraft()
+  if (draft.saving || draft.bookingAttempt) return
+  const anchor = getAttendanceCellButton(attendanceBoardDetailState)
+  attendanceBoardDetailState = null
+  renderAttendanceDetailInPlace()
+  if (anchor?.isConnected) focusElementWithoutScrolling(anchor)
+}
+
 async function saveCurrentAttendanceBoard() {
   const context = getCurrentCanonicalCenterContext()
   const draft = getCurrentAttendanceBoardDraft()
-  if (getCurrentAttendanceLedgerContext().status !== 'ready') return
+  if (!isAttendanceBoardDataReady()) return
   const result = await saveAttendanceBoardDraft(draft, {
     supabase: getSupabaseClient(), centerId: context.centerId, canWrite: canWriteCurrentAttendanceBoard(),
     onChange: () => { if (attendanceBoardDraft === draft) render() },
@@ -8684,15 +8732,59 @@ function renderRequiredCredentialChange() {
   `
 }
 
+let renderedAccessContext = ''
+
+function installAppMarkup(markup, matrix) {
+  if (!matrix || !markup.includes('<template data-attendance-retained-matrix>')) {
+    app.innerHTML = markup
+    return
+  }
+  const template = document.createElement('template')
+  template.innerHTML = markup
+  let current = matrix
+  let next = template.content.querySelector('[data-attendance-retained-matrix]')
+  // Retain the matrix and its attached ancestors, replacing the regions
+  // beside that path, including other windows and the attendance toolbar.
+  while (current !== app) {
+    const parent = current.parentNode
+    const nextParent = next.parentNode
+    for (const sibling of [...parent.childNodes]) {
+      if (sibling !== current) sibling.remove()
+    }
+    while (next.previousSibling) current.before(nextParent.firstChild)
+    while (next.nextSibling) parent.append(next.nextSibling)
+    if (parent !== app) {
+      for (const { name, value } of nextParent.attributes) {
+        if (parent.getAttribute(name) !== value) parent.setAttribute(name, value)
+      }
+    }
+    current = parent
+    next = nextParent
+  }
+}
+
 function render() {
   centerSwitchDraftTracker.observe(getCenterBoundDrafts())
-  if (shouldDeferRenderForTextEditing()) {
+  const currentCenterBinding = resolveAppCenterBinding(cloudStatus)
+  const accessContext = JSON.stringify([
+    cloudStatus.authStatus, cloudStatus.user?.id, cloudStatus.membershipStatus,
+    cloudStatus.membership?.status, cloudStatus.membership?.membership_version, cloudStatus.isSystemOwner,
+    cloudStatus.credentialChangeRequired, currentCenterBinding.status, currentCenterBinding.currentCenterId,
+    currentCenterBinding.role,
+  ])
+  const accessChanged = accessContext !== renderedAccessContext
+  const attendanceUnavailable = document.activeElement?.closest('[data-attendance-cell-editor]')
+    && (!isAttendanceBoardDataReady() || !canWriteCurrentAttendanceBoard())
+  if (!accessChanged && !attendanceUnavailable && shouldDeferRenderForTextEditing()) {
     deferRenderUntilTextEditingEnds()
     return
   }
 
+  renderedAccessContext = accessContext
   pendingTextEditingRender = false
+  pendingRealtimePresentation = false
 
+  const previousAttendanceMatrix = attendanceMatrixRender ? app.querySelector('.attendance-ledger-scroll') : null
   const activeElementSnapshot = getActiveElementRenderSnapshot()
   const ownerOpener = document.activeElement
   const ownerOpenerSelector = ownerOpener?.closest('.owner-console') && !ownerOpener.closest('dialog')
@@ -8701,7 +8793,6 @@ function render() {
   const scheduleReportScrollState = getScheduleReportScrollState()
   const scheduleFormScrollState = getScheduleFormScrollState()
   const parentContactFormScrollTop = getParentContactFormScrollTop()
-  const currentCenterBinding = resolveAppCenterBinding(cloudStatus)
   const isInternalCentersRoute = isInternalCenterConsoleRoute()
   const isSystemOwnerConsole = isInternalCentersRoute && cloudStatus.authStatus === 'signed-in' &&
     Boolean(cloudStatus.user) && cloudStatus.isSystemOwner === true && !cloudStatus.credentialChangeRequired
@@ -8725,7 +8816,7 @@ function render() {
   }
 
   document.querySelector('[data-owner-dialog][open]')?.close()
-  app.innerHTML = `
+  const markup = `
     <div class="app-shell ${openWindows.some(item => item.type === 'handbook' && item.id === getActiveWindowId()) ? 'is-handbook-shell' : ''} ${isLoginGateOpen ? 'is-login-gated' : ''} ${isInternalCentersRoute ? 'is-internal-console-route' : ''} ${isFinanceShellOpen ? 'is-finance-shell' : ''}">
       <main class="desktop-area ${isLoginGateOpen ? 'is-login-gated' : ''} ${isInternalCentersRoute ? 'is-internal-console-route' : ''}">
         ${isLoginGateOpen
@@ -8743,6 +8834,8 @@ function render() {
     </div>
   `
 
+  installAppMarkup(markup, previousAttendanceMatrix)
+  if (attendanceMatrixRender && !app.querySelector('.attendance-ledger-scroll')) attendanceMatrixRender = null
   observeDashboardTaskbar()
   bindEvents()
   restoreScheduleReportScrollState(scheduleReportScrollState)
@@ -9138,6 +9231,40 @@ function installTextEditingRenderProtection() {
   )
   document.addEventListener('focusout', scheduleDeferredTextEditingRenderFlush, true)
   document.addEventListener('change', scheduleDeferredTextEditingRenderFlush, true)
+}
+
+let realtimePresentationPress = null
+let pendingRealtimePresentation = false
+
+function renderRealtimePresentation() {
+  if (realtimePresentationPress?.control.isConnected) {
+    pendingRealtimePresentation = true
+    return
+  }
+  render()
+}
+
+function installRealtimePresentationProtection() {
+  const finish = (press) => {
+    if (realtimePresentationPress !== press) return
+    realtimePresentationPress = null
+    if (pendingRealtimePresentation) render()
+  }
+  document.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0) return
+    const control = event.target.closest?.('button:not(:disabled), summary, a[href], [role="button"]')
+    if (control && app.contains(control)) realtimePresentationPress = { control, id: event.pointerId }
+  }, true)
+  window.addEventListener('pointerup', event => {
+    const press = realtimePresentationPress
+    if (press?.id !== event.pointerId) return
+    // Let the browser dispatch the click and its handlers before painting.
+    requestAnimationFrame(() => finish(press))
+  }, true)
+  window.addEventListener('pointercancel', event => {
+    if (realtimePresentationPress?.id === event.pointerId) finish(realtimePresentationPress)
+  }, true)
+  window.addEventListener('blur', () => finish(realtimePresentationPress))
 }
 
 function isInternalCenterConsoleRoute() {
@@ -12221,21 +12348,17 @@ function bindPreservedScrollRetentionEvents(root = app) {
   root.querySelectorAll(preservedScrollSelector).forEach((element) => {
     element.addEventListener(
       'scroll',
-      () => {
-        const key = getPreservedScrollKey(element)
-
-        if (!key) {
-          return
-        }
-
-        lastKnownPreservedScrollPositions.set(key, {
-          left: element.scrollLeft,
-          top: element.scrollTop,
-        })
-      },
+      rememberScrollPosition,
       { passive: true },
     )
   })
+}
+
+function rememberScrollPosition(event) {
+  const element = event.currentTarget
+  const key = getPreservedScrollKey(element)
+  if (!key) return
+  lastKnownPreservedScrollPositions.set(key, { left: element.scrollLeft, top: element.scrollTop })
 }
 
 function getPreservedScrollKey(element) {
@@ -13323,8 +13446,7 @@ function renderWindowBody(windowItem) {
   }
 
   if (moduleItem.id === 'bang-diem-danh') {
-    const attendanceAvailable = ['core', 'attendance'].every(upstream =>
-      isModuleUpstreamCurrent('bang-diem-danh', upstream))
+    const attendanceAvailable = hasCurrentAttendanceBoardUpstreams()
     const tuitionAvailable = isModuleUpstreamCurrent('bang-diem-danh', 'package-cycles')
     const ledgerContext = getCurrentAttendanceLedgerContext()
     const boardStudents = getStudentsWithCanonicalProjections()
@@ -13336,23 +13458,44 @@ function renderWindowBody(windowItem) {
         && item.studentId === reviewRoute.studentId && item.cycleId === reviewRoute.cycleId
         && item.signal === 'REVIEW_UPDATE_DUE') : null
     const reviewStudent = currentReview ? boardStudents.find(item => item.id === currentReview.studentId) : null
+    const center = getCurrentCanonicalCenterContext()
+    const draft = getCurrentAttendanceBoardDraft()
+    const canWrite = canWriteCurrentAttendanceBoard()
+    const packageCycleReady = isV24PackageCycleCapabilityReady(v24PackageCycleCapabilityState, center.centerId)
+    const now = new Date()
+    const inputs = [
+      cloudUserSyncId, renderedAccessContext, canWrite, attendanceAvailable, tuitionAvailable,
+      ledgerContext, students, scheduleSessions, classSessions, attendanceRecords, attendanceBoardFilters,
+      v22StudentEnrollmentSets, isV22StudentEnrollmentCapabilityReady(v22StudentEnrollmentCapabilityState, center.centerId),
+      // The monthly board opens cells by local business day.
+      v24PackageCycleStudentStates, packageCycleReady, reviewStudent?.id, getBirthdayLocalDateKey(now),
+    ]
+    const retainMatrix = attendanceMatrixRender && attendanceBoardPdfSnapshot?.model && app.querySelector('.attendance-ledger-scroll')
+      && inputs.every((input, index) => Object.is(input, attendanceMatrixRender.inputs[index]))
+      && attendanceMatrixRender.draft === JSON.stringify(draft)
     return renderAttendanceBoardModule({
       students: reviewStudent ? [reviewStudent] : boardStudents,
       classSessions,
       filters: attendanceBoardFilters,
       detailState: attendanceBoardDetailState,
-      draft: getCurrentAttendanceBoardDraft(),
+      draft,
+      retainedModel: retainMatrix ? attendanceBoardPdfSnapshot?.model : null,
+      retainMatrix,
       notificationReview: currentReview && reviewStudent ? {
         studentName: reviewStudent.fullName, cycleNumber: currentReview.cycleNumber,
         triggerDate: currentReview.triggerDate,
       } : null,
       onModel: (model, ready) => {
         attendanceBoardPdfSnapshot = ready ? { model, centerId: ledgerContext.centerId } : null
-        if (ready) reconcileAttendanceDraft(getCurrentAttendanceBoardDraft(), getCanonicalLedgerAttendance(attendanceRecords))
+        attendanceMatrixRender = null
+        if (ready) {
+          reconcileAttendanceDraft(draft, getCanonicalLedgerAttendance(attendanceRecords))
+          attendanceMatrixRender = { inputs, draft: JSON.stringify(draft) }
+        }
       },
       availability: {
-        centerName: getCurrentCanonicalCenterContext().centerName,
-        canWrite: canWriteCurrentAttendanceBoard(),
+        centerName: center.centerName,
+        canWrite,
         attendanceAvailable,
         tuitionAvailable,
         attendanceRecords: attendanceAvailable ? getCanonicalLedgerAttendance(attendanceRecords) : [],
@@ -13360,12 +13503,10 @@ function renderWindowBody(windowItem) {
           record.source === 'initialBaseline' && Number(record.cloudVersion) > 0 && !record.cloudDeletedAt) : [],
         ledgerContext,
         scheduleSessions,
-        plannedOccurrences: attendanceAvailable ? getAttendanceLedgerPlannedOccurrences(ledgerContext) : [],
-        packageCycleReady: isV24PackageCycleCapabilityReady(
-          v24PackageCycleCapabilityState,
-          getCurrentCanonicalCenterContext().centerId,
-        ),
+        plannedOccurrences: attendanceAvailable && !retainMatrix ? getAttendanceLedgerPlannedOccurrences(ledgerContext) : [],
+        packageCycleReady,
         packageCycleStudentStates: v24PackageCycleStudentStates,
+        now,
       },
     })
   }
@@ -13769,11 +13910,7 @@ function renderCenterProfilePopover(profile) {
   `
 }
 
-function renderTaskbar() {
-  const { visibleWindows, overflowWindows } = getTaskbarWindowGroups(openWindows)
-  const activeWindowId = getActiveWindowId()
-  const unreadCount = getUnreadNotificationCount()
-  const centerProfile = getTaskbarCenterProfileState()
+function renderTaskbarWindowButtons(visibleWindows, overflowWindows, activeWindowId) {
   const windowButtons = visibleWindows
     .map((windowItem) => {
       const title =
@@ -13797,6 +13934,31 @@ function renderTaskbar() {
     })
     .join('')
 
+  return `
+  ${windowButtons}
+  ${
+    overflowWindows.length
+      ? `
+        <button
+          class="taskbar-overflow ${isWindowOverflowOpen ? 'active' : ''}"
+          type="button"
+          data-action="toggle-window-overflow"
+          aria-expanded="${isWindowOverflowOpen}"
+          aria-controls="window-overflow-menu"
+        >
+          ^
+        </button>
+      `
+      : ''
+  }
+  `
+}
+
+function renderTaskbar() {
+  const { visibleWindows, overflowWindows } = getTaskbarWindowGroups(openWindows)
+  const activeWindowId = getActiveWindowId()
+  const unreadCount = getUnreadNotificationCount()
+  const centerProfile = getTaskbarCenterProfileState()
   return `
     <footer class="taskbar">
       <div class="taskbar-left">
@@ -13822,22 +13984,7 @@ function renderTaskbar() {
         ${isCenterProfilePopoverOpen ? renderCenterProfilePopover(centerProfile) : ''}
       </div>
       <div class="taskbar-windows" aria-label="Cửa sổ đang mở">
-        ${windowButtons}
-        ${
-          overflowWindows.length
-            ? `
-              <button
-                class="taskbar-overflow ${isWindowOverflowOpen ? 'active' : ''}"
-                type="button"
-                data-action="toggle-window-overflow"
-                aria-expanded="${isWindowOverflowOpen}"
-                aria-controls="window-overflow-menu"
-              >
-                ^
-              </button>
-            `
-            : ''
-        }
+        ${renderTaskbarWindowButtons(visibleWindows, overflowWindows, activeWindowId)}
       </div>
       <div class="taskbar-right">
         <button type="button" class="handbook-taskbar-button" data-action="open-handbook" aria-label="Mở Sổ tay iChess — Trung tâm trợ giúp" title="Sổ tay iChess — Trung tâm trợ giúp">${bookIcon}<span>Sổ tay</span></button>
@@ -16014,6 +16161,17 @@ function focusWindow(windowId) {
   bringWindowToFront(windowId)
 }
 
+function focusWindowOnPointerDown(event) {
+  if (event.target.closest('[data-student-detail-action], [data-student-overview-action]')) return
+  const element = event.currentTarget
+  const { windowId } = element.dataset
+  if (element.closest('.is-attendance-window') && getActiveWindowId() === windowId
+    && getTaskbarWindowGroups(openWindows).visibleWindows[0]?.id === windowId) return
+  focusWindow(windowId)
+  const focusedWindow = openWindows.find(item => item.id === windowId)
+  if (focusedWindow) element.style.zIndex = focusedWindow.zIndex
+}
+
 function bringWindowToFront(windowId) {
   const targetWindow = openWindows.find((windowItem) => windowItem.id === windowId)
 
@@ -17477,10 +17635,26 @@ function handleStudentRealtimeRecord(record) {
     return
   }
 
+  const previous = students.find(student => student.id === mergeResult.student.id)
+  const incoming = mergeResult.student
+  const withoutDisplayName = ({
+    fullName, name, updatedAt, cloudVersion, cloudUpdatedAt, isDeleted, deletedAt, ...facts
+  }) => ({ ...facts, isDeleted: Boolean(isDeleted), deletedAt: deletedAt || '' })
+  // Only an existing student's display-name change can defer its paint.
+  // Compare the incoming projection because the merge retains omitted properties.
+  const previousFacts = previous && withoutDisplayName(previous)
+  const incomingFacts = withoutDisplayName(incoming)
+  const displayNameOnly = previousFacts
+    && ((Object.hasOwn(incoming, 'fullName') && previous.fullName !== incoming.fullName)
+      || (Object.hasOwn(incoming, 'name') && previous.name !== incoming.name))
+    && Object.keys(previousFacts).length === Object.keys(incomingFacts).length
+    && Object.keys(incomingFacts).every(key => Object.hasOwn(previousFacts, key)
+      && JSON.stringify(previousFacts[key]) === JSON.stringify(incomingFacts[key]))
   students = mergeResult.students
   saveStoredStudents(students)
   notifications = syncAppNotifications(notifications)
-  render()
+  if (displayNameOnly) renderRealtimePresentation()
+  else render()
 }
 
 async function startTeacherRealtimeSubscription(syncId = cloudUserSyncId) {
@@ -23553,6 +23727,244 @@ function bindStaffAdministrativeProfileActionDelegates(root = document) {
     })
 }
 
+function closeAttendanceOccurrenceDetail() {
+  const previous = attendanceBoardDetailState
+  attendanceBoardDetailState = null
+  if (previous?.notificationReview) {
+    attendanceBoardFilters = previous.previousFilters
+    render()
+  } else {
+    renderAttendanceDetailInPlace()
+  }
+}
+
+function updateAttendanceWindowStack(windowId) {
+  const layer = app.querySelector('.window-layer')
+  const windowElement = layer?.querySelector(`.desktop-window[data-window-id="${CSS.escape(windowId)}"]`)
+  const taskbarWindows = app.querySelector('.taskbar-windows')
+  const windowItem = openWindows.find(item => item.id === windowId)
+  if (!layer?.moveBefore || !windowElement || !taskbarWindows || !windowItem || !attendanceMatrixRender
+    || pendingTextEditingRender || pendingRealtimePresentation
+    || attendanceMatrixRender.draft !== JSON.stringify(getCurrentAttendanceBoardDraft())) return false
+
+  const keepFocus = document.activeElement?.matches('[data-taskbar-window-id]')
+  dismissTaskbarOverlay('toggle-start')
+  dismissTaskbarOverlay('toggle-window-overflow')
+  dismissTaskbarOverlay('toggle-notifications')
+  windowElement.style.zIndex = String(windowItem.zIndex)
+  if (windowItem.moduleId === 'bang-diem-danh') {
+    while (windowElement.nextElementSibling) layer.moveBefore(windowElement.nextElementSibling, windowElement)
+  } else if (layer.lastElementChild !== windowElement) {
+    layer.moveBefore(windowElement, null)
+  }
+  const shell = app.querySelector('.app-shell')
+  shell.classList.toggle('is-finance-shell', isActiveFinanceWindowOpen())
+  shell.classList.toggle('is-handbook-shell', windowItem.type === 'handbook')
+  const { visibleWindows, overflowWindows } = getTaskbarWindowGroups(openWindows)
+  taskbarWindows.innerHTML = renderTaskbarWindowButtons(visibleWindows, overflowWindows, getActiveWindowId())
+  bindWindowOverflowToggle(taskbarWindows)
+  taskbarWindows.querySelectorAll('[data-taskbar-window-id]').forEach(bindTaskbarWindowButton)
+  if (keepFocus) focusElementWithoutScrolling(taskbarWindows.querySelector('[data-taskbar-window-id]'))
+  return true
+}
+
+function bindWindowOverflowToggle(root) {
+  root.querySelector('[data-action="toggle-window-overflow"]')?.addEventListener('click', () => {
+    isWindowOverflowOpen = !isWindowOverflowOpen
+    isStartMenuOpen = false
+    isNotificationCenterOpen = false
+    isCenterProfilePopoverOpen = false
+    render()
+  })
+
+}
+
+function bindTaskbarWindowButton(button) {
+  button.addEventListener('click', () => {
+    const windowId = button.dataset.taskbarWindowId
+    const wasVisible = app.querySelector(`.desktop-window[data-window-id="${CSS.escape(windowId)}"]`)
+    focusWindow(button.dataset.taskbarWindowId)
+    isStartMenuOpen = false
+    isWindowOverflowOpen = false
+    isNotificationCenterOpen = false
+    if (!wasVisible || getActiveWindowId() !== windowId || !updateAttendanceWindowStack(windowId)) render()
+  })
+}
+
+function bindAttendanceMatrix(matrix) {
+  if (!matrix || boundAttendanceMatrices.has(matrix)) return
+  boundAttendanceMatrices.add(matrix)
+  matrix.addEventListener('scroll', positionAttendanceCellEditor, { passive: true })
+  matrix.addEventListener('click', event => {
+    const button = event.target.closest('button[data-attendance-cell-detail], button[data-attendance-occurrence-detail]')
+    if (!button || button.disabled) return
+    if (button.hasAttribute('data-attendance-cell-detail')) {
+      const draft = getCurrentAttendanceBoardDraft()
+      if (draft.saving || draft.bookingAttempt) return
+      attendanceBoardDetailState = {
+        studentId: button.dataset.studentId,
+        dateKey: button.dataset.dateKey,
+        scheduleSessionId: button.dataset.scheduleSessionId,
+      }
+      renderAttendanceDetailInPlace()
+      focusElementWithoutScrolling(app.querySelector('[data-attendance-cell-editor]'))
+    } else {
+      attendanceBoardDetailState = {
+        studentId: '',
+        scheduleSessionId: button.dataset.scheduleSessionId,
+        dateKey: button.dataset.occurrenceDate,
+      }
+      renderAttendanceDetailInPlace()
+      focusElementWithoutScrolling(app.querySelector('.attendance-ledger-detail'))
+    }
+  })
+}
+
+function bindAttendanceDetailEvents(root) {
+  root.querySelectorAll('[data-attendance-edit-status]').forEach(button => {
+    button.addEventListener('click', async () => {
+      const selected = getCurrentAttendanceEditorCell()
+      if (!selected) return
+      const { row, cell } = selected
+      const draft = getCurrentAttendanceBoardDraft()
+      const value = attendanceCellDraftValue(draft, row.student.id, cell)
+      const status = button.dataset.attendanceEditStatus
+      if (draft.bookingAttempt) return
+      if (status === 'makeup' && cell.offRoster) { await chooseAttendanceBoardMakeupSource(); return }
+      if (status === 'makeup' && cell.makeupBooking) {
+        const changed = stageAttendanceCell(draft, {centerId:getCurrentCanonicalCenterContext().centerId,
+          studentId:row.student.id,cell,records:attendanceRecords,status:'makeup',
+          makeupTarget:cell.makeupBooking.source_attendance_local_id,canWrite:canWriteCurrentAttendanceBoard()})
+        if (changed) { attendanceBoardDetailState = null; render() }
+        return
+      }
+      if (status === 'makeup' && (value.status !== 'makeup' || !value.makeupTarget)) {
+        const detail = { ...attendanceBoardDetailState, makeupPicking: true, makeupLoading: true,
+          makeupCandidates: [], makeupError: '' }
+        attendanceBoardDetailState = detail
+        renderAttendanceDetailInPlace()
+        const centerId = getCurrentCanonicalCenterContext().centerId
+        const result = await pullA4EligibleMissedOccurrences({ supabase: getSupabaseClient(), centerId,
+          studentId: row.student.id, makeupDate: cell.occurrence.date })
+        if (attendanceBoardDetailState !== detail || getCurrentCanonicalCenterContext().centerId !== centerId) return
+        attendanceBoardDetailState = { ...detail, makeupLoading: false,
+          makeupCandidates: result.ok ? result.candidates : [], makeupError: result.ok ? '' : result.error }
+        renderAttendanceDetailInPlace()
+        focusElementWithoutScrolling(app.querySelector('[data-attendance-makeup-source]') || app.querySelector('[data-attendance-cell-editor]'))
+        return
+      }
+      const changed = stageAttendanceCell(draft, { centerId: getCurrentCanonicalCenterContext().centerId,
+        studentId: row.student.id, cell, records: attendanceRecords, status: status === 'unmarked' ? null : status,
+        reason: value.reason, makeupTarget: value.makeupTarget, canWrite: canWriteCurrentAttendanceBoard() })
+      if (!changed) return
+      attendanceBoardDetailState = status === 'absent' ? { ...attendanceBoardDetailState, makeupPicking: false } : null
+      render()
+      if (status === 'absent') focusElementWithoutScrolling(app.querySelector('[data-attendance-edit-reason]'))
+    })
+  })
+  root.querySelector('[data-attendance-revert-draft]')?.addEventListener('click', () => {
+    const selected = getCurrentAttendanceEditorCell()
+    if (!selected?.cell.offRoster) return
+    const draft = getCurrentAttendanceBoardDraft()
+    if (draft.bookingAttempt) return
+    const changed = stageAttendanceCell(draft, { centerId: getCurrentCanonicalCenterContext().centerId,
+      studentId: selected.row.student.id, cell: selected.cell, records: attendanceRecords,
+      status: null, canWrite: canWriteCurrentAttendanceBoard() })
+    if (changed) { attendanceBoardDetailState = null; render() }
+  })
+  root.querySelector('[data-attendance-edit-reason]')?.addEventListener('input', event => {
+    const selected = getCurrentAttendanceEditorCell()
+    if (!selected) return
+    stageAttendanceCell(getCurrentAttendanceBoardDraft(), { centerId: getCurrentCanonicalCenterContext().centerId,
+      studentId: selected.row.student.id, cell: selected.cell, records: attendanceRecords, status: 'absent',
+      reason: event.currentTarget.value, canWrite: canWriteCurrentAttendanceBoard() })
+    render()
+  })
+  root.querySelectorAll('[data-attendance-makeup-source]').forEach(button => {
+    button.addEventListener('click', () => {
+      const selected = getCurrentAttendanceEditorCell()
+      if (!selected || !attendanceBoardDetailState?.makeupCandidates?.some(candidate =>
+        candidate.attendance_local_id === button.dataset.attendanceMakeupSource)) return
+      const changed = stageAttendanceCell(getCurrentAttendanceBoardDraft(), {
+        centerId: getCurrentCanonicalCenterContext().centerId, studentId: selected.row.student.id, cell: selected.cell,
+        records: attendanceRecords, status: 'makeup', makeupTarget: button.dataset.attendanceMakeupSource,
+        makeupSource: attendanceBoardDetailState.makeupCandidates.find(candidate =>
+          candidate.attendance_local_id === button.dataset.attendanceMakeupSource),
+        canWrite: canWriteCurrentAttendanceBoard(),
+      })
+      if (changed) {
+        attendanceBoardDetailState = selected.cell.offRoster
+          ? {...attendanceBoardDetailState, makeupPicking:false, makeupError:''} : null
+        render(); positionAttendanceCellEditor()
+      }
+    })
+  })
+  const editor = root.matches?.('[data-attendance-cell-editor]') ? root : root.querySelector('[data-attendance-cell-editor]')
+  editor?.querySelector('[data-attendance-editor-close]')?.addEventListener('click', closeAttendanceCellEditor)
+  editor?.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      closeAttendanceCellEditor()
+    }
+  })
+  root.querySelector('[data-attendance-book-makeup]')?.addEventListener('click', () => { void chooseAttendanceMakeupDestination() })
+  root.querySelector('[data-attendance-cancel-makeup]')?.addEventListener('click', () => { void saveAttendanceMakeupBooking('CANCEL') })
+  root.querySelector('[data-attendance-book-retry]')?.addEventListener('click', () => { void saveAttendanceMakeupBooking() })
+  root.querySelectorAll('[data-attendance-book-destination]').forEach(button => {
+    button.addEventListener('click', () => {
+      const destination = attendanceBoardDetailState?.bookingDestinations?.find(o =>
+        `${o.schedule_session_local_id}|${o.occurrence_date}` === button.dataset.attendanceBookDestination)
+      if (!destination) return
+      void saveAttendanceMakeupBooking(getCurrentAttendanceEditorCell()?.cell.sourceBooking ? 'RESCHEDULE' : 'BOOK', destination)
+    })
+  })
+  const detailClosers = [...root.querySelectorAll('[data-attendance-detail-close]')]
+  if (root.matches?.('[data-attendance-detail-close]')) detailClosers.unshift(root)
+  detailClosers.forEach((button) => {
+    button.addEventListener('click', (event) => {
+      const closeButton = event.target.closest('button[data-attendance-detail-close]')
+      if (closeButton ? closeButton !== button : event.target.closest('.attendance-ledger-detail')) return
+      closeAttendanceOccurrenceDetail()
+    })
+  })
+
+  root.querySelector('.attendance-ledger-detail')?.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      closeAttendanceOccurrenceDetail()
+    }
+    if (event.key === 'Tab') {
+      const controls = [...event.currentTarget.querySelectorAll('button')]
+      const first = controls[0], last = controls.at(-1)
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === event.currentTarget)) {
+        event.preventDefault(); last?.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault(); first?.focus()
+      }
+    }
+  })
+
+  root.querySelectorAll('.attendance-ledger-detail button').forEach(button => {
+    button.addEventListener('pointerdown', event => event.stopPropagation())
+  })
+
+  root.querySelectorAll('[data-attendance-open-occurrence]').forEach(button => {
+    button.addEventListener('click', async () => {
+      const centerId = getCurrentCanonicalCenterContext().centerId
+      const scheduleId = button.dataset.scheduleSessionId
+      const date = button.dataset.occurrenceDate
+      attendanceBoardDetailState = null
+      scheduleFormState = null
+      resetScheduleReportPanels()
+      scheduleWeekStartDate = getCurrentScheduleWeekStartDate(new Date(`${date}T12:00:00`))
+      openModuleWindowFromChildInteraction('thoi-khoa-bieu', { refresh: false })
+      await refreshModuleAuthoritativeUpstreams('thoi-khoa-bieu', { reason: 'attendance-ledger-route' })
+      if (centerId !== getCurrentCanonicalCenterContext().centerId) return
+      await openCanonicalScheduleOccurrence(scheduleId, date, centerId)
+    })
+  })
+
+}
+
 function bindEvents() {
   document.querySelector('[data-action="open-handbook"]')?.addEventListener('click', () => openHandbookWindow())
   bindHandbook(document.querySelector('.is-handbook-window > .window-body'), handbookState)
@@ -23936,14 +24348,6 @@ function bindEvents() {
     render()
   })
 
-  document.querySelector('[data-action="toggle-window-overflow"]')?.addEventListener('click', () => {
-    isWindowOverflowOpen = !isWindowOverflowOpen
-    isStartMenuOpen = false
-    isNotificationCenterOpen = false
-    isCenterProfilePopoverOpen = false
-    render()
-  })
-
   document.querySelector('[data-action="toggle-notifications"]')?.addEventListener('click', (event) => {
     notificationPanelPosition = getNotificationPanelPosition(event.currentTarget)
     isNotificationCenterOpen = !isNotificationCenterOpen
@@ -24147,20 +24551,8 @@ function bindEvents() {
     showDesktop()
   })
 
-  document.querySelectorAll('[data-window-id]').forEach((windowElement) => {
-    windowElement.addEventListener('pointerdown', (event) => {
-      if (event.target.closest('[data-student-detail-action], [data-student-overview-action]')) {
-        return
-      }
-
-      focusWindow(windowElement.dataset.windowId)
-      const focusedWindow = openWindows.find((item) => item.id === windowElement.dataset.windowId)
-
-      if (focusedWindow) {
-        windowElement.style.zIndex = focusedWindow.zIndex
-      }
-    })
-  })
+  document.querySelectorAll('[data-window-id]').forEach(windowElement =>
+    windowElement.addEventListener('pointerdown', focusWindowOnPointerDown))
 
   document.querySelectorAll('[data-window-action]').forEach((button) => {
     button.addEventListener('click', (event) => {
@@ -24181,15 +24573,8 @@ function bindEvents() {
     })
   })
 
-  document.querySelectorAll('[data-taskbar-window-id]').forEach((button) => {
-    button.addEventListener('click', () => {
-      focusWindow(button.dataset.taskbarWindowId)
-      isStartMenuOpen = false
-      isWindowOverflowOpen = false
-      isNotificationCenterOpen = false
-      render()
-    })
-  })
+  bindWindowOverflowToggle(app)
+  document.querySelectorAll('[data-taskbar-window-id]').forEach(bindTaskbarWindowButton)
 
   document.querySelectorAll('[data-notification-id]').forEach((notificationElement) => {
     notificationElement.addEventListener('click', (event) => {
@@ -26811,142 +27196,9 @@ function bindEvents() {
     render()
   })
 
-  document.querySelectorAll('[data-attendance-cell-detail]').forEach((button) => {
-    button.addEventListener('click', () => {
-      if (getCurrentAttendanceBoardDraft().saving || getCurrentAttendanceBoardDraft().bookingAttempt) return
-      attendanceBoardDetailState = {
-        studentId: button.dataset.studentId || '',
-        dateKey: button.dataset.dateKey || '',
-        scheduleSessionId: button.dataset.scheduleSessionId || '',
-      }
-      render()
-      positionAttendanceCellEditor()
-      focusElementWithoutScrolling(document.querySelector('[data-attendance-cell-editor]'))
-    })
-  })
-
+  bindAttendanceMatrix(app.querySelector('.attendance-ledger-scroll'))
+  bindAttendanceDetailEvents(document)
   document.querySelector('[data-attendance-save]')?.addEventListener('click', () => { void saveCurrentAttendanceBoard() })
-  document.querySelector('[data-attendance-editor-close]')?.addEventListener('click', () => {
-    if (getCurrentAttendanceBoardDraft().saving || getCurrentAttendanceBoardDraft().bookingAttempt) return
-    const previous = attendanceBoardDetailState
-    attendanceBoardDetailState = null
-    render()
-    const button = [...document.querySelectorAll('[data-attendance-cell-detail]')].find(item =>
-      item.dataset.studentId === previous?.studentId && item.dataset.scheduleSessionId === previous?.scheduleSessionId
-        && item.dataset.dateKey === previous?.dateKey)
-    focusElementWithoutScrolling(button)
-  })
-  document.querySelectorAll('[data-attendance-edit-status]').forEach(button => {
-    button.addEventListener('click', async () => {
-      const selected = getCurrentAttendanceEditorCell()
-      if (!selected) return
-      const { row, cell } = selected
-      const draft = getCurrentAttendanceBoardDraft()
-      const value = attendanceCellDraftValue(draft, row.student.id, cell)
-      const status = button.dataset.attendanceEditStatus
-      if (draft.bookingAttempt) return
-      if (status === 'makeup' && cell.offRoster) { await chooseAttendanceBoardMakeupSource(); return }
-      if (status === 'makeup' && cell.makeupBooking) {
-        const changed = stageAttendanceCell(draft, {centerId:getCurrentCanonicalCenterContext().centerId,
-          studentId:row.student.id,cell,records:attendanceRecords,status:'makeup',
-          makeupTarget:cell.makeupBooking.source_attendance_local_id,canWrite:canWriteCurrentAttendanceBoard()})
-        if (changed) { attendanceBoardDetailState = null; render() }
-        return
-      }
-      if (status === 'makeup' && (value.status !== 'makeup' || !value.makeupTarget)) {
-        const detail = { ...attendanceBoardDetailState, makeupPicking: true, makeupLoading: true,
-          makeupCandidates: [], makeupError: '' }
-        attendanceBoardDetailState = detail
-        render()
-        const centerId = getCurrentCanonicalCenterContext().centerId
-        const result = await pullA4EligibleMissedOccurrences({ supabase: getSupabaseClient(), centerId,
-          studentId: row.student.id, makeupDate: cell.occurrence.date })
-        if (attendanceBoardDetailState !== detail || getCurrentCanonicalCenterContext().centerId !== centerId) return
-        attendanceBoardDetailState = { ...detail, makeupLoading: false,
-          makeupCandidates: result.ok ? result.candidates : [], makeupError: result.ok ? '' : result.error }
-        render()
-        focusElementWithoutScrolling(document.querySelector('[data-attendance-makeup-source]') || document.querySelector('[data-attendance-cell-editor]'))
-        return
-      }
-      const changed = stageAttendanceCell(draft, { centerId: getCurrentCanonicalCenterContext().centerId,
-        studentId: row.student.id, cell, records: attendanceRecords, status: status === 'unmarked' ? null : status,
-        reason: value.reason, makeupTarget: value.makeupTarget, canWrite: canWriteCurrentAttendanceBoard() })
-      if (!changed) return
-      attendanceBoardDetailState = status === 'absent' ? { ...attendanceBoardDetailState, makeupPicking: false } : null
-      render()
-      if (status === 'absent') focusElementWithoutScrolling(document.querySelector('[data-attendance-edit-reason]'))
-    })
-  })
-  document.querySelector('[data-attendance-revert-draft]')?.addEventListener('click', () => {
-    const selected = getCurrentAttendanceEditorCell()
-    if (!selected?.cell.offRoster) return
-    const draft = getCurrentAttendanceBoardDraft()
-    if (draft.bookingAttempt) return
-    const changed = stageAttendanceCell(draft, { centerId: getCurrentCanonicalCenterContext().centerId,
-      studentId: selected.row.student.id, cell: selected.cell, records: attendanceRecords,
-      status: null, canWrite: canWriteCurrentAttendanceBoard() })
-    if (changed) { attendanceBoardDetailState = null; render() }
-  })
-  document.querySelector('[data-attendance-edit-reason]')?.addEventListener('input', event => {
-    const selected = getCurrentAttendanceEditorCell()
-    if (!selected) return
-    stageAttendanceCell(getCurrentAttendanceBoardDraft(), { centerId: getCurrentCanonicalCenterContext().centerId,
-      studentId: selected.row.student.id, cell: selected.cell, records: attendanceRecords, status: 'absent',
-      reason: event.currentTarget.value, canWrite: canWriteCurrentAttendanceBoard() })
-    render()
-  })
-  document.querySelectorAll('[data-attendance-makeup-source]').forEach(button => {
-    button.addEventListener('click', () => {
-      const selected = getCurrentAttendanceEditorCell()
-      if (!selected || !attendanceBoardDetailState?.makeupCandidates?.some(candidate =>
-        candidate.attendance_local_id === button.dataset.attendanceMakeupSource)) return
-      const changed = stageAttendanceCell(getCurrentAttendanceBoardDraft(), {
-        centerId: getCurrentCanonicalCenterContext().centerId, studentId: selected.row.student.id, cell: selected.cell,
-        records: attendanceRecords, status: 'makeup', makeupTarget: button.dataset.attendanceMakeupSource,
-        makeupSource: attendanceBoardDetailState.makeupCandidates.find(candidate =>
-          candidate.attendance_local_id === button.dataset.attendanceMakeupSource),
-        canWrite: canWriteCurrentAttendanceBoard(),
-      })
-      if (changed) {
-        attendanceBoardDetailState = selected.cell.offRoster
-          ? {...attendanceBoardDetailState, makeupPicking:false, makeupError:''} : null
-        render(); positionAttendanceCellEditor()
-      }
-    })
-  })
-  document.querySelector('[data-attendance-cell-editor]')?.addEventListener('keydown', event => {
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      document.querySelector('[data-attendance-editor-close]')?.click()
-    }
-  })
-  document.querySelector('[data-attendance-book-makeup]')?.addEventListener('click', () => { void chooseAttendanceMakeupDestination() })
-  document.querySelector('[data-attendance-cancel-makeup]')?.addEventListener('click', () => { void saveAttendanceMakeupBooking('CANCEL') })
-  document.querySelector('[data-attendance-book-retry]')?.addEventListener('click', () => { void saveAttendanceMakeupBooking() })
-  document.querySelectorAll('[data-attendance-book-destination]').forEach(button => {
-    button.addEventListener('click', () => {
-      const destination = attendanceBoardDetailState?.bookingDestinations?.find(o =>
-        `${o.schedule_session_local_id}|${o.occurrence_date}` === button.dataset.attendanceBookDestination)
-      if (!destination) return
-      void saveAttendanceMakeupBooking(getCurrentAttendanceEditorCell()?.cell.sourceBooking ? 'RESCHEDULE' : 'BOOK', destination)
-    })
-  })
-  document.querySelectorAll('.attendance-ledger-scroll').forEach(scroller => {
-    scroller.addEventListener('scroll', positionAttendanceCellEditor, { passive: true })
-  })
-  positionAttendanceCellEditor()
-
-  document.querySelectorAll('[data-attendance-detail-close]').forEach((button) => {
-    button.addEventListener('click', (event) => {
-      if (event.target.closest('.attendance-ledger-detail') && !event.target.closest('button[data-attendance-detail-close]')) return
-      if (attendanceBoardDetailState?.notificationReview) {
-        attendanceBoardFilters = attendanceBoardDetailState.previousFilters
-      }
-      attendanceBoardDetailState = null
-      render()
-    })
-  })
-
   document.querySelector('[data-attendance-review-workflow-open]')?.addEventListener('click', () => {
     void openReviewCompletionFromBoard()
   })
@@ -26970,51 +27222,6 @@ function bindEvents() {
   })
   document.querySelector('[data-attendance-review-verify]')?.addEventListener('click', () => {
     void verifyReviewCompletion()
-  })
-
-  document.querySelectorAll('[data-attendance-occurrence-detail]').forEach(button => {
-    button.addEventListener('click', () => {
-      attendanceBoardDetailState = { studentId: '', scheduleSessionId: button.dataset.scheduleSessionId,
-        dateKey: button.dataset.occurrenceDate }
-      render()
-      focusElementWithoutScrolling(document.querySelector('.attendance-ledger-detail'))
-    })
-  })
-
-  document.querySelector('.attendance-ledger-detail')?.addEventListener('keydown', event => {
-    if (event.key === 'Escape') {
-      attendanceBoardDetailState = null
-      render()
-    }
-    if (event.key === 'Tab') {
-      const controls = [...event.currentTarget.querySelectorAll('button')]
-      const first = controls[0], last = controls.at(-1)
-      if (event.shiftKey && (document.activeElement === first || document.activeElement === event.currentTarget)) {
-        event.preventDefault(); last?.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault(); first?.focus()
-      }
-    }
-  })
-
-  document.querySelectorAll('.attendance-ledger-detail button').forEach(button => {
-    button.addEventListener('pointerdown', event => event.stopPropagation())
-  })
-
-  document.querySelectorAll('[data-attendance-open-occurrence]').forEach(button => {
-    button.addEventListener('click', async () => {
-      const centerId = getCurrentCanonicalCenterContext().centerId
-      const scheduleId = button.dataset.scheduleSessionId
-      const date = button.dataset.occurrenceDate
-      attendanceBoardDetailState = null
-      scheduleFormState = null
-      resetScheduleReportPanels()
-      scheduleWeekStartDate = getCurrentScheduleWeekStartDate(new Date(`${date}T12:00:00`))
-      openModuleWindowFromChildInteraction('thoi-khoa-bieu', { refresh: false })
-      await refreshModuleAuthoritativeUpstreams('thoi-khoa-bieu', { reason: 'attendance-ledger-route' })
-      if (centerId !== getCurrentCanonicalCenterContext().centerId) return
-      await openCanonicalScheduleOccurrence(scheduleId, date, centerId)
-    })
   })
 
   document.querySelectorAll('[data-attendance-note-open]').forEach((button) => {
@@ -31742,7 +31949,7 @@ function bindNotificationOutsidePointer() {
     }
 
     isNotificationCenterOpen = false
-    render()
+    dismissTaskbarOverlay('toggle-notifications')
   })
   notificationOutsidePointerBound = true
 }
@@ -31767,7 +31974,7 @@ function bindCenterProfileOutsidePointer() {
     }
 
     isCenterProfilePopoverOpen = false
-    render()
+    dismissTaskbarOverlay('toggle-center-profile')
   })
   centerProfileOutsidePointerBound = true
 }
@@ -31792,7 +31999,7 @@ function bindStartMenuOutsidePointer() {
     }
 
     isStartMenuOpen = false
-    render()
+    dismissTaskbarOverlay('toggle-start')
   })
   startMenuOutsidePointerBound = true
 }
@@ -31817,9 +32024,19 @@ function bindWindowOverflowOutsidePointer() {
     }
 
     isWindowOverflowOpen = false
-    render()
+    dismissTaskbarOverlay('toggle-window-overflow')
   })
   windowOverflowOutsidePointerBound = true
+}
+
+function dismissTaskbarOverlay(action) {
+  const toggle = app.querySelector(`[data-action="${action}"]`)
+  if (!toggle) return
+  document.getElementById(toggle.getAttribute('aria-controls'))?.remove()
+  toggle.setAttribute('aria-expanded', 'false')
+  toggle.classList.remove('active')
+  const overlays = document.getElementById('system-overlay-root')
+  if (overlays && !overlays.childElementCount) overlays.classList.remove('active')
 }
 
 function bindModuleNotificationOutsidePointer() {
@@ -32801,6 +33018,7 @@ function installManualCloudBackfillHelpers() {
 
 installManualCloudBackfillHelpers()
 installTextEditingRenderProtection()
+installRealtimePresentationProtection()
 applyUiTheme()
 render()
 initializeSupabaseAuth()
@@ -32810,7 +33028,7 @@ document.addEventListener('click', event => {
   if (getCurrentAttendanceBoardDraft().saving || getCurrentAttendanceBoardDraft().bookingAttempt) return
   if (event.target.closest('[data-attendance-cell-editor], [data-attendance-cell-detail]')) return
   attendanceBoardDetailState = null
-  render()
+  renderAttendanceDetailInPlace()
 })
 window.addEventListener('beforeunload', event => {
   if (!attendanceDraftCount(attendanceBoardDraft) && !attendanceBoardDraft.saving && !attendanceBoardDraft.bookingAttempt) return

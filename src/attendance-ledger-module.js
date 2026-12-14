@@ -1,4 +1,4 @@
-import { ATTENDANCE_LEDGER_STATES, buildCanonicalAttendanceLedger, getAttendanceLedgerMonthRange } from './attendance-ledger.js'
+import { ATTENDANCE_LEDGER_STATES, buildCanonicalAttendanceLedger, getAttendanceLedgerMonthRange, isAttendanceLedgerOccurrenceFuture } from './attendance-ledger.js'
 import { attendanceDraftCellKey, attendanceDraftCount, attendanceCellDraftValue, canEditAttendanceCell } from './attendance-board-editor.js'
 import { currentClassMainTeacher } from './cloud-makeup-bookings.js'
 import { bindAttendanceBoardToolbar } from './attendance-board-toolbar.js'
@@ -18,10 +18,10 @@ const field = (label, value) => `<div><dt>${html(label)}</dt><dd>${html(value)}<
 const route = occurrence => `<button type="button" data-attendance-open-occurrence data-schedule-session-id="${html(occurrence.scheduleSessionId)}" data-occurrence-date="${html(occurrence.date)}">Mở ca học</button>`
 
 export function renderCanonicalAttendanceLedgerModule({ students = [], classSessions = [], filters = {}, detailState = null,
-  notificationReview = null, availability = {}, onModel = null, draft = null } = {}) {
+  notificationReview = null, availability = {}, onModel = null, draft = null, retainedModel = null, retainMatrix = false } = {}) {
   const context = availability.ledgerContext || {}
   const ready = availability.attendanceAvailable === true && context.status === 'ready'
-  const model = buildCanonicalAttendanceLedger({
+  const model = retainedModel || buildCanonicalAttendanceLedger({
     students, classSessions, filters: {...filters, ...getAttendanceLedgerMonthRange(filters.month || filters.fromDate?.slice(0, 7))},
     scheduleSessions: availability.scheduleSessions || [],
     occurrences: ready ? context.occurrences : [],
@@ -89,10 +89,13 @@ export function renderCanonicalAttendanceLedgerModule({ students = [], classSess
     </div>
     ${message ? `<p class="attendance-board-empty" role="status">${html(message)}</p>`
       : !model.columns.length ? '<p class="attendance-board-empty">Không có buổi học trong khoảng thời gian này.</p>'
-        : !model.rows.length ? '<p class="attendance-board-empty">Không có học viên phù hợp với bộ lọc.</p>' : renderMatrix(model, draft, { canWrite: writeReady, saving: draft?.saving, uncertain: draft?.uncertain, now: availability.now })}
+        : !model.rows.length ? '<p class="attendance-board-empty">Không có học viên phù hợp với bộ lọc.</p>'
+          : retainMatrix ? '<template data-attendance-retained-matrix></template>'
+            : renderMatrix(model, draft, { canWrite: writeReady, saving: draft?.saving, uncertain: draft?.uncertain, now: availability.now })}
     ${ready && model.columns.some(item => item.partialHistoricalRoster) ? '<p class="attendance-ledger-history-note">Một số buổi cũ chỉ có danh sách học viên đã được ghi nhận trong lịch sử.</p>' : ''}
     ${ready ? renderHistoricalOpeningEvidence(availability.historicalBaselineRecords || [], students) : ''}
     ${ready ? renderDetail(detailState, model, draft, { canWrite: writeReady, saving: draft?.saving, uncertain: draft?.uncertain, now: availability.now }) : ''}
+    <template data-attendance-detail-end></template>
     ${notificationReview ? `<div class="attendance-ledger-detail-overlay" data-attendance-detail-close>
       <section class="attendance-ledger-detail attendance-ledger-notification-context" role="dialog" aria-modal="true" aria-label="Chi tiết nhắc nhận xét" tabindex="-1">
         <header><h4>Cần cập nhật nhận xét</h4><button type="button" data-attendance-detail-close aria-label="Đóng chi tiết">×</button></header>
@@ -117,6 +120,12 @@ function renderHistoricalOpeningEvidence(records, students) {
 }
 
 function renderMatrix(model, draft, access) {
+  const cellAccess = new Map()
+  const canEdit = access.canWrite && !access.saving && !access.uncertain
+  const now = access.now || new Date()
+  for (const occurrence of model.columns) {
+    cellAccess.set(occurrence.key, { ...access, occurrenceFuture: canEdit && isAttendanceLedgerOccurrenceFuture(occurrence, now) })
+  }
   const year = student => {
     const value = String(student.birthYear || student.birthDate || student.dateOfBirth || '')
     return /^\d{4}(?:-|$)/.test(value) ? value.slice(0, 4) : '—'
@@ -142,7 +151,7 @@ function renderMatrix(model, draft, access) {
           const state = change ? value.status || cell.unmarkedState : cell.state
           const mark = change ? state === 'today' ? '?' : ATTENDANCE_LEDGER_STATES[state].mark : cell.mark
           const label = change ? ATTENDANCE_LEDGER_STATES[state].label : cell.label
-          const editable = canEditAttendanceCell(cell, access)
+          const editable = canEditAttendanceCell(cell, cellAccess.get(cell.occurrence.key))
           const locked = ['future', 'cancelled'].includes(cell.state) || cell.occurrence.lifecycleState === 'CANCELLED'
             || cell.state === 'notExpected' && !cell.offRoster
           const offRosterHint = cell.offRoster && cell.state === 'notExpected'
@@ -161,7 +170,7 @@ function renderMatrix(model, draft, access) {
     </table></div>`
 }
 
-function renderDetail(state, model, draft, access) {
+export function renderDetail(state, model, draft, access) {
   if (!state) return ''
   const occurrence = model.columns.find(item => item.scheduleSessionId === state.scheduleSessionId && item.date === state.dateKey)
   if (!occurrence) return ''
@@ -169,7 +178,7 @@ function renderDetail(state, model, draft, access) {
   const cell = row?.cells.find(item => item.occurrence.key === occurrence.key)
   if (cell) return renderCellEditor(state, row, cell, draft, access, model)
   const original = cell?.originalOccurrence
-  return `<div class="attendance-ledger-detail-overlay" data-attendance-detail-close>
+  return `<div class="attendance-ledger-detail-overlay" data-attendance-window-detail data-attendance-detail-close>
     <section class="attendance-ledger-detail" role="dialog" aria-modal="true" aria-labelledby="attendance-ledger-detail-title" tabindex="-1">
       <header><h4 id="attendance-ledger-detail-title">${html(cell ? cell.label : 'Chi tiết buổi học')}</h4><button type="button" data-attendance-detail-close aria-label="Đóng chi tiết">×</button></header>
       <dl>${row ? field('Học viên', row.student.fullName) : ''}${field('Ngày học', dateLabel(occurrence.date))}
@@ -206,7 +215,7 @@ function renderCellEditor(state, row, cell, draft, access, model) {
   const sourceLabel = source => `${weekday(source.occurrence_date)} ${source.occurrence_date.slice(0,4) === cell.occurrence.date.slice(0,4) ? dateLabel(source.occurrence_date).slice(0,5) : dateLabel(source.occurrence_date)} · ${String(source.start_time || '').slice(0,5)}${source.end_time ? `–${String(source.end_time).slice(0,5)}` : ''}`
   const sourceContext = source => [model.occurrenceByKey.get(`${source.schedule_session_id}|${source.occurrence_date}`)?.classLabel
     || model.columns.find(o => o.classSessionId === source.class_session_id)?.classLabel, source.teacher_name].filter(Boolean).join(' · ')
-  return `<section class="attendance-ledger-editor" role="dialog" aria-modal="false" aria-labelledby="attendance-cell-editor-title" tabindex="-1" data-attendance-cell-editor>
+  return `<section class="attendance-ledger-editor" role="dialog" aria-modal="false" aria-labelledby="attendance-cell-editor-title" tabindex="-1" data-attendance-window-detail data-attendance-cell-editor>
     <header><div><strong id="attendance-cell-editor-title">${html(row.student.fullName)}</strong><small>${html(dateLabel(cell.occurrence.date))} · ${html(cell.occurrence.startTime)}</small></div><button type="button" data-attendance-editor-close aria-label="Đóng">×</button></header>
     ${change?.conflict ? `<p class="attendance-ledger-editor-error">Dữ liệu vừa được thay đổi. Hiện tại: ${html(cell.label)}. Kiểm tra rồi chọn lại.</p>` : ''}
     ${editable ? `<div class="attendance-ledger-status-picker" aria-label="Chọn điểm danh">${statusOptions.map(([id, mark, label]) => `<button type="button" data-attendance-edit-status="${id}" aria-pressed="${status === id && !picker}"><b>${mark}</b><span>${label}</span></button>`).join('')}</div>` : `<p>${html(cell.label)} · Chỉ xem</p>`}

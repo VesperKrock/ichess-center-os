@@ -1,5 +1,10 @@
 import { attendanceDraftCount } from './attendance-board-editor.js'
 
+function closeExportMenuFromOutside(event) {
+  const menu = event.currentTarget.querySelector('[data-attendance-export-menu]')
+  if (menu?.open && !menu.contains(event.target)) menu.open = false
+}
+
 export function discardUnsavedAttendanceChanges(draft) {
   // Preserve an in-flight/unconfirmed command and makeup retry identity.
   if (!draft || draft.saving || draft.uncertain || draft.bookingAttempt || !attendanceDraftCount(draft)) return false
@@ -54,7 +59,7 @@ export function bindAttendanceBoardToolbar(root, { draft, model, exportReady, ex
   })
   const menu = root.querySelector('[data-attendance-export-menu]')
   menu?.addEventListener('toggle', () => { if (!exportReady) menu.open = false })
-  root.addEventListener('click', event => { if (menu?.open && !menu.contains(event.target)) menu.open = false })
+  root.addEventListener('click', closeExportMenuFromOutside)
   menu?.addEventListener('focusout', event => { if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false })
   menu?.addEventListener('keydown', event => {
     if (event.key === 'Escape') { event.preventDefault(); menu.open = false; menu.querySelector('summary').focus() }

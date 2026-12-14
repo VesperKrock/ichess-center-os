@@ -13,12 +13,13 @@ export const createAttendanceBoardDraft = (centerId = '') => ({
 })
 export const attendanceDraftCount = draft => Object.keys(draft?.changes || {}).length
 
-export function canEditAttendanceCell(cell, { canWrite = false, saving = false, uncertain = false, now = new Date() } = {}) {
+export function canEditAttendanceCell(cell, { canWrite = false, saving = false, uncertain = false,
+  now = new Date(), occurrenceFuture } = {}) {
   return Boolean(canWrite && !saving && !uncertain && cell
     && !['future', 'cancelled'].includes(cell.state)
     && (cell.state !== 'notExpected' || cell.offRoster)
     && cell.occurrence.lifecycleState !== 'CANCELLED'
-    && !isAttendanceLedgerOccurrenceFuture(cell.occurrence, now)
+    && !(occurrenceFuture ?? isAttendanceLedgerOccurrenceFuture(cell.occurrence, now))
     && !historical.has(cell.record?.attendanceStatus || cell.record?.status))
 }
 
