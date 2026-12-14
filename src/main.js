@@ -7,6 +7,7 @@ import {
   normalizeAccountGovernanceCapability,
   validateReviewedAccountEmail,
 } from './account-lifecycle.js'
+import { isAuthSessionMissingError } from '@supabase/supabase-js'
 import { renderAppAuthEntry } from './app-auth.js'
 import { resolveAppCenterBinding } from './app-center-binding.js'
 import { isDashboardUnlockedByCenter } from './app-login-gate.js'
@@ -1248,6 +1249,7 @@ let reportTransactionDrilldownState = null
 let reportTransactionDrilldownToken = 0
 let careNoteDrafts = {}
 let cloudStatus = createInitialCloudStatus(getSupabaseConfigStatus().status)
+let cloudLoginInFlight = false
 let installationHandoffState = createInstallationHandoffState()
 let cloudDbState = createInitialCloudDbState()
 let cloudBootstrapState = createInitialCloudBootstrapState()
@@ -11036,6 +11038,15 @@ async function submitOwnerCenterLifecycle() {
   render()
 }
 
+function openInternalCenterDesktop(centerId) {
+  window.location.hash = ''
+  if (cloudStatus.isSystemOwner) {
+    const ownerDesktop = { centerId, userId: cloudStatus.user.id, dataEpoch: cloudStatus.installationDataEpoch }
+    window.history.replaceState({ ...window.history.state, ownerDesktop }, '')
+  }
+  render()
+}
+
 async function handleInternalOpenCenter(centerId) {
   const normalizedCenterId = String(centerId || '').trim()
   const center = getInternalCenterById(normalizedCenterId)
@@ -11052,8 +11063,7 @@ async function handleInternalOpenCenter(centerId) {
   }
 
   if (normalizedCenterId === getCurrentResolvedCenterId()) {
-    window.location.hash = ''
-    render()
+    openInternalCenterDesktop(normalizedCenterId)
     return
   }
   const writesInFlight = getCenterWritesInFlight()
@@ -11097,8 +11107,7 @@ async function handleInternalOpenCenter(centerId) {
     profileMessageTone: '',
   }
   internalCenterSwitchState = createInternalCenterSwitchState()
-  window.location.hash = ''
-  render()
+  openInternalCenterDesktop(normalizedCenterId)
 
   await refreshInstallationHandoffCapability(switchSyncId)
 
@@ -16470,6 +16479,9 @@ async function syncCloudUser(user, { force = false, reason = '' } = {}) {
   setCurrentInstallationStorageNamespace(`${getSupabaseInstallationNamespace()}-unresolved`)
 
   if (!user) {
+    if (cloudStatus.isSystemOwner && window.location.hash === INTERNAL_CENTERS_ROUTE_HASH) {
+      window.location.hash = ''
+    }
     installationHandoffState = purgeInstallationHandoffState()
     internalCenterAdminAccountsRunId += 1
     internalCenterAdminAccountsState = createInternalCenterAdminAccountsState()
@@ -16611,13 +16623,12 @@ async function syncCloudUser(user, { force = false, reason = '' } = {}) {
   try {
     const installationAccess = await getMyInstallationAccess()
     if (syncId !== cloudUserSyncId) return
-    cloudStatus.isSystemOwner = installationAccess?.isSystemOwner === true
+    const isSystemOwner = installationAccess?.isSystemOwner === true
     cloudStatus.installationDataEpoch = installationAccess?.dataEpoch || ''
     if (installationAccess?.dataEpoch) {
       setCurrentInstallationStorageNamespace(`${getSupabaseInstallationNamespace()}-reset-${installationAccess.dataEpoch}`)
     }
     if (installationAccess?.maintenance) {
-      cloudStatus.isSystemOwner = false
       throw new Error('Hệ thống đang bảo trì. Vui lòng đăng nhập lại sau.')
     }
     const resolvedMembership = await resolveActiveCenterMembership(user.id)
@@ -16625,7 +16636,7 @@ async function syncCloudUser(user, { force = false, reason = '' } = {}) {
     // Existing members must enter the OS from authoritative membership truth.
     // CHB is an independent capability and may not be installed yet, so only a
     // genuine no-membership claimant waits for its bootstrap decision.
-    if (!resolvedMembership.ok && !cloudStatus.isSystemOwner) {
+    if (!resolvedMembership.ok && !isSystemOwner) {
       await refreshInstallationHandoffCapability(syncId)
     }
 
@@ -16633,9 +16644,38 @@ async function syncCloudUser(user, { force = false, reason = '' } = {}) {
       return
     }
 
+    cloudStatus.isSystemOwner = isSystemOwner
     if (resolvedMembership.ok) {
-      setCurrentStorageCenterId(resolvedMembership.centerId)
+      const ownerDesktop = window.history.state?.ownerDesktop
+      const resumeOwnerDesktop = reason !== 'manual-sign-in' && cloudStatus.isSystemOwner &&
+        !window.location.hash && ownerDesktop?.userId === user.id &&
+        ownerDesktop.dataEpoch === cloudStatus.installationDataEpoch
+      const restoredMembership = resumeOwnerDesktop && resolvedMembership.memberships.find(
+        (item) => item.center_id === ownerDesktop.centerId,
+      )
+      const membership = restoredMembership || resolvedMembership.membership
+
+      setCurrentStorageCenterId(membership.center_id)
       reloadLocalDataForResolvedCenter()
+      cloudStatus = {
+        ...cloudStatus,
+        role: membership.role ?? null,
+        centerId: membership.center_id,
+        centerName: membership.center_name || membership.center_id,
+        membership,
+        memberships: resolvedMembership.memberships,
+        deniedMemberships: resolvedMembership.deniedMemberships || [],
+        accessDeniedReason: '',
+        credentialChangeRequired: false,
+        credentialGate: null,
+        credentialChangeStatus: 'idle',
+        credentialChangeMessage: '',
+        membershipStatus: 'loaded',
+        message: restoredMembership ? '' : resolvedMembership.message,
+        attachments: [],
+        attachmentsStatus: 'loading',
+        attachmentsError: '',
+      }
     } else {
       stopStudentRealtimeSubscription()
       stopTeacherRealtimeSubscription()
@@ -16678,31 +16718,14 @@ async function syncCloudUser(user, { force = false, reason = '' } = {}) {
         attachmentsStatus: 'idle',
         attachmentsError: '',
       }
-      if (cloudStatus.isSystemOwner && !cloudStatus.credentialChangeRequired) {
-        window.location.hash = INTERNAL_CENTERS_ROUTE_HASH
-      }
-      render()
-      return
     }
 
-    cloudStatus = {
-      ...cloudStatus,
-      role: resolvedMembership.role ?? null,
-      centerId: resolvedMembership.centerId,
-      centerName: resolvedMembership.centerName,
-      membership: resolvedMembership.membership,
-      memberships: resolvedMembership.memberships,
-      deniedMemberships: resolvedMembership.deniedMemberships || [],
-      accessDeniedReason: '',
-      credentialChangeRequired: false,
-      credentialGate: null,
-      credentialChangeStatus: 'idle',
-      credentialChangeMessage: '',
-      membershipStatus: resolvedMembership.ok ? 'loaded' : 'missing',
-      message: resolvedMembership.message,
-      attachments: [],
-      attachmentsStatus: resolvedMembership.ok ? 'loading' : 'idle',
-      attachmentsError: '',
+    if (reason === 'manual-sign-in' && cloudStatus.isSystemOwner && !cloudStatus.credentialChangeRequired) {
+      window.location.hash = INTERNAL_CENTERS_ROUTE_HASH
+    }
+    if (!resolvedMembership.ok) {
+      render()
+      return
     }
   } catch (error) {
     if (syncId !== cloudUserSyncId) {
@@ -23059,7 +23082,10 @@ async function initializeSupabaseAuth() {
   })
 
   try {
-    const user = await getCurrentSupabaseUser()
+    const user = await getCurrentSupabaseUser().catch((error) => {
+      if (isAuthSessionMissingError(error)) return null
+      throw error
+    })
     await syncCloudUser(user, { reason: 'initial-get-user' })
   } catch (error) {
     resetParentFirstRuntimeForAccessBoundary('')
@@ -23544,7 +23570,7 @@ function bindEvents() {
       if (ownerNeedsConsole(cloudStatus)) return
       installationHandoffState = purgeInstallationHandoffState()
       if (window.location.hash === INTERNAL_CENTERS_ROUTE_HASH) {
-        window.location.hash = ''
+        openInternalCenterDesktop(getCurrentResolvedCenterId())
         return
       }
 
@@ -24410,19 +24436,26 @@ function bindEvents() {
 
   document.querySelector('[data-cloud-login-form]')?.addEventListener('submit', async (event) => {
     event.preventDefault()
+    if (cloudLoginInFlight || cloudStatus.authStatus !== 'signed-out') return
+
     const formData = new FormData(event.currentTarget)
     const email = String(formData.get('email') ?? '').trim()
     const password = String(formData.get('password') ?? '')
 
+    cloudLoginInFlight = true
     cloudStatus = {
       ...cloudStatus,
       authStatus: 'signing-in',
       message: '',
     }
+    // An implicit submit leaves the text field focused, which defers render().
+    if (event.currentTarget.contains(document.activeElement)) document.activeElement.blur()
     render()
 
     try {
-      const user = await signInWithEmailPassword(email, password)
+      const user = await signInWithEmailPassword(email, password).finally(() => {
+        cloudLoginInFlight = false
+      })
       await syncCloudUser(user, { force: true, reason: 'manual-sign-in' })
     } catch (error) {
       cloudStatus = {

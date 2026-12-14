@@ -4,16 +4,23 @@ export function renderAppAuthEntry(status, centerBinding = null) {
   const isBusy = status.authStatus === 'loading' || status.authStatus === 'signing-in'
   const statusText = getAuthStatusText(status, isConfigured, isSignedIn, isBusy)
   const handoffEntry = renderInstallationHandoffEntry(status, isSignedIn, isBusy)
+  const isLoginForm = isConfigured && !isSignedIn && !handoffEntry
 
   return `
-    <section class="app-auth-entry" aria-labelledby="app-auth-title">
+    <section class="app-auth-entry ${isLoginForm ? 'is-login-form' : ''}" aria-labelledby="app-auth-title">
+      ${isLoginForm ? `
+      <header class="app-auth-brand">
+        <img src="${import.meta.env?.BASE_URL ?? '/'}forms/attendance/ichess-logo-square.png" alt="" width="72" height="72" />
+        <h1 id="app-auth-title">iChess Center OS</h1>
+        ${status.authStatus === 'loading' ? '<p role="status">Đang kiểm tra phiên đăng nhập...</p>' : ''}
+      </header>` : `
       <div class="app-auth-heading">
         <div>
           <p class="app-auth-eyebrow">Cổng hệ thống</p>
           <h2 id="app-auth-title">Đăng nhập hệ thống</h2>
         </div>
         <span class="app-auth-state ${isSignedIn ? 'is-signed-in' : ''}">${statusText}</span>
-      </div>
+      </div>`}
       ${
         !isConfigured
           ? '<p class="app-auth-message">Chưa cấu hình Supabase. Thêm URL và publishable key vào .env.local rồi khởi động lại app.</p>'
@@ -87,7 +94,7 @@ function renderInstallationHandoffEntry(status, isSignedIn, isBusy) {
 
 function renderLoginForm(status, isBusy) {
   return `
-    <form class="app-auth-form" data-cloud-login-form>
+    <form class="app-auth-form app-auth-login-form" data-cloud-login-form aria-busy="${isBusy}">
       <label>
         <span>Email / Tài khoản</span>
         <input type="email" name="email" autocomplete="username" required ${isBusy ? 'disabled' : ''} />
